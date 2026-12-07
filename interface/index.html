@@ -1,0 +1,264 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Cinenauta</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head><body><section id="cinenauta-windows" aria-label="Cinenauta">
+<header class="chrome">
+  <button type="button" class="brand" data-page="Início" aria-label="Cinenauta, voltar ao início">
+    <img src="cinenauta-mark.png" width="38" height="38" alt="">
+    Cinenauta
+  </button>
+  <nav aria-label="Seções">
+  <span><button type="button" data-page="Início"><i data-lucide="home" aria-hidden="true"></i><span>Início</span></button></span>
+  <span><button type="button" data-page="TV ao vivo"><i data-lucide="tv-minimal" aria-hidden="true"></i><span>TV</span></button></span>
+  <span><button type="button" data-page="Filmes"><i data-lucide="clapperboard" aria-hidden="true"></i><span>Filmes</span></button></span>
+  <span><button type="button" data-page="Séries"><i data-lucide="list-video" aria-hidden="true"></i><span>Séries</span></button></span>
+  <span><button type="button" data-page="Astroteca"><i data-lucide="library-big" aria-hidden="true"></i><span>Astroteca</span></button></span>
+  </nav>
+  <button type="button" class="settings" data-settings><i data-lucide="settings" aria-hidden="true"></i>Configurações</button>
+</header>
+<div class="shell is-home">
+<main class="main">
+  <div class="space-field" aria-hidden="true">
+    <i class="stars"></i>
+    <i class="planet-inner"></i>
+    <div class="ringed-planet"><i class="planet-ring planet-ring-back"></i><i class="ringed-body"></i><i class="planet-ring planet-ring-front"></i></div>
+    <i class="meteor meteor-a"></i><i class="meteor meteor-b"></i><i class="meteor meteor-c"></i>
+  </div>
+  <header class="toolbar" hidden><h1 data-heading>Início</h1><label class="search"><span aria-hidden="true">⌕</span><input type="search" aria-label="Buscar títulos" placeholder="Buscar títulos"></label></header>
+  <div class="home-content" data-home>
+  <section class="hero" aria-label="Destaque de filmes e séries" aria-roledescription="carrossel">
+    <div class="hero-stage">
+      <div class="hero-slide">
+        <div class="hero-backdrop" aria-hidden="true"></div>
+        <div class="home-poster" aria-hidden="true"></div>
+        <div class="hero-content">
+          <div class="hero-copy">
+            <div class="home-meta">Sua central de mídia</div>
+            <h2 id="cinenauta-hero-title">Seu espaço para assistir</h2>
+            <p data-highlight-meta hidden></p>
+            <p data-highlight-summary>Conecte sua fonte para acessar canais, filmes e séries.</p>
+            <button type="button" class="primary" data-feature>Conectar fonte</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="highlight-dots" role="group" aria-label="Escolher destaque" hidden></div>
+  </section>
+  <div class="home-layout">
+    <div class="home-shelves" hidden>
+      <section class="home-shelf" data-continue-shelf aria-labelledby="cinenauta-continue-title" hidden>
+        <h2 id="cinenauta-continue-title">Continuar assistindo</h2>
+        <div class="home-shelf-items"></div>
+      </section>
+      <section class="home-shelf" data-recent-shelf aria-labelledby="cinenauta-recent-title" hidden>
+        <h2 id="cinenauta-recent-title">Adicionados recentemente</h2>
+        <div class="home-shelf-items"></div>
+      </section>
+    </div>
+    <aside class="home-guide" aria-labelledby="cinenauta-home-guide">
+      <header class="home-guide-header">
+        <h2 id="cinenauta-home-guide">Agora na TV</h2>
+        <span class="guide-live" aria-hidden="true" hidden>AO VIVO</span>
+      </header>
+      <p class="meta" data-home-guide-note role="status">Conecte sua lista para ver a programação.</p>
+      <div class="home-guide-list"></div>
+    </aside>
+  </div>
+  </div>
+  <section class="catalog-layout" aria-label="Catálogo de filmes e séries" hidden>
+    <aside class="catalog-categories" aria-label="Categorias do catálogo"><h2>Categorias</h2><div class="category-list"></div></aside>
+    <div class="catalog-content">
+      <section class="shelf" aria-labelledby="cinenauta-shelf-title">
+        <div class="catalog-options"><div class="catalog-tabs" aria-label="Exibição do catálogo">
+          <button type="button" data-catalog-tab="all" aria-pressed="true">Catálogo</button>
+          <button type="button" data-catalog-tab="favorites" aria-pressed="false">Favoritos</button>
+          <button type="button" data-catalog-tab="recent" aria-pressed="false">Assistidos recentemente</button>
+          <button type="button" data-catalog-tab="watched" aria-pressed="false">Assistidos</button>
+        </div><details class="catalog-size"><summary>Tamanho da grade</summary><div class="catalog-size-options"><select data-grid-size aria-label="Tamanho da grade" size="3"><option value="4">Grandes · 4 por linha</option><option value="5">Médias · 5 por linha</option><option value="6">Compactas · 6 por linha</option></select></div></details></div>
+        <h2 id="cinenauta-shelf-title" hidden>Catálogo</h2>
+        <div class="catalog-scroll"><p class="meta" data-catalog-status role="status"></p><div class="cards"></div><p class="empty" data-no-titles hidden>Nenhum título encontrado.</p></div>
+      </section>
+      <article class="movie-detail" aria-labelledby="cinenauta-film-title" hidden>
+        <button type="button" class="secondary detail-back" data-film-back>Voltar ao catálogo</button>
+        <div class="detail-hero">
+          <div class="poster-art" data-detail-art aria-hidden="true"></div>
+          <div class="detail-main"><p class="meta" data-film-meta></p><h2 id="cinenauta-film-title"></h2>
+            <p class="detail-summary" data-film-summary></p>
+            <div class="detail-progress" data-film-progress></div><p class="meta" data-film-credits hidden></p>
+            <div class="detail-actions">
+              <button type="button" class="primary" data-film-play><i data-lucide="play" aria-hidden="true"></i><span></span></button>
+              <button type="button" class="secondary" data-film-favorite aria-pressed="false"><i data-lucide="star" aria-hidden="true"></i><span></span></button>
+              <button type="button" class="secondary" data-film-watched aria-pressed="false">Marcar como assistido</button>
+            </div>
+          </div>
+        </div>
+        <section class="detail-section" data-episodes-section hidden><h2>Episódios</h2><div class="episodes"></div></section>
+        <section class="detail-section"><h2>Elenco</h2><div class="people"></div></section>
+      </article>
+    </div>
+  </section>
+  <section class="astro-layout" aria-label="Biblioteca pessoal" hidden>
+     <article class="astro-source"><h2>Pastas deste PC</h2><p>Abra um vídeo deste computador.</p><button class="primary" type="button" data-astro="local">Abrir vídeo</button></article>
+     <article class="astro-source"><h2>Biblioteca pela rede</h2><p>Acesse os vídeos deste PC em uma TV ou outro aparelho conectado à sua rede.</p><button class="secondary" type="button" data-astro="network">Ver como funciona</button></article>
+  </section>
+  <section class="live-layout" aria-label="Canais e player" hidden>
+    <aside class="group tuner" aria-label="Canais de TV">
+      <header class="tuner-head"><h2>Canais</h2><output data-channel-count></output></header>
+      <div class="channel-filters" aria-label="Lista de canais">
+        <button type="button" data-channel-filter="all" aria-pressed="true">Todos</button>
+        <button type="button" data-channel-filter="favorites" aria-pressed="false">Favoritos</button>
+      </div>
+      <select aria-label="Categoria de canais"><option>Todos os canais</option><option>Notícias</option><option>Esportes</option><option>Documentários</option></select>
+      <div class="group channel-list"></div>
+      <p class="empty" data-no-channels hidden>Nenhum canal encontrado.</p>
+      <div class="pagination" data-tv-pages hidden><button type="button" class="secondary" data-page-by="-1">Anterior</button><output></output><button type="button" class="secondary" data-page-by="1">Próxima</button></div>
+    </aside>
+    <article class="screen" aria-label="Player de TV">
+      <div class="screen-image" data-video-surface>
+        <div class="photo" hidden></div><span class="on-air" hidden>AO VIVO</span>
+        <div class="screen-caption" role="status"><i class="tv-spinner" hidden aria-hidden="true"></i><span data-tv-status>Selecione um canal para assistir.</span></div>
+      </div>
+      <div class="player-row">
+        <div class="player-actions" aria-label="Controles da TV">
+          <button type="button" class="tv-control" data-toggle aria-label="Pausar"><span data-tv-pause aria-hidden="true"><i data-lucide="pause"></i></span><span data-tv-play aria-hidden="true" hidden><i data-lucide="play"></i></span></button>
+          <button type="button" class="tv-control" data-mute aria-label="Silenciar" aria-pressed="false"><span data-volume-on aria-hidden="true"><i data-lucide="volume-2"></i></span><span data-volume-off aria-hidden="true" hidden><i data-lucide="volume-x"></i></span></button>
+          <input type="range" min="0" max="100" value="75" aria-label="Volume">
+        </div>
+        <button type="button" class="tv-control" data-tv-fullscreen aria-label="Tela cheia"><i data-lucide="maximize" aria-hidden="true"></i></button>
+        <button type="button" class="tv-control" data-favorite aria-label="Adicionar canal aos favoritos" aria-pressed="false"><i data-lucide="star" aria-hidden="true"></i></button>
+      </div>
+      <section class="programming" aria-label="Programação do canal">
+        <h2 data-channel-title>TV ao vivo</h2>
+        <p>Agora&nbsp; <strong data-channel-program>Programação indisponível</strong></p>
+        <p class="next-show">A seguir&nbsp; <strong data-channel-next>Programação indisponível</strong></p>
+      </section>
+    </article>
+  </section>
+</main>
+</div>
+<dialog aria-labelledby="cinenauta-details-title">
+  <div class="dialog-art photo"></div>
+  <div class="dialog-body"><h2 id="cinenauta-details-title"></h2><p></p><form method="dialog"><button type="submit" class="primary">Voltar</button></form></div>
+</dialog>
+<dialog data-settings-dialog aria-labelledby="cinenauta-settings-title">
+  <div class="dialog-body">
+    <div class="settings-heading"><h2 id="cinenauta-settings-title">Configurações</h2>
+      <form method="dialog"><button type="submit" class="secondary">Fechar</button></form>
+    </div>
+    <div class="settings-layout">
+      <aside class="settings-tabs" aria-label="Seções de configurações">
+        <button type="button" class="secondary" data-settings-tab="sources" aria-pressed="true">Fontes</button>
+        <button type="button" class="secondary" data-settings-tab="home" aria-pressed="false">Início</button>
+        <button type="button" class="secondary" data-settings-tab="playback" aria-pressed="false">Reprodução</button>
+        <button type="button" class="secondary" data-settings-tab="performance" aria-pressed="false">Desempenho</button>
+        <button type="button" class="secondary" data-settings-tab="language" aria-pressed="false">Idioma</button>
+      </aside>
+      <div>
+        <section data-settings-panel="sources">
+          <h3>Fontes de conteúdo</h3>
+          <p data-active-source>Nenhuma fonte ativa.</p>
+          <div class="desktop-settings-actions">
+            <button type="button" class="primary" data-source>Adicionar Xtream Codes</button>
+            <button type="button" class="secondary" data-playlist>Adicionar lista M3U</button>
+            <button type="button" class="secondary" data-reload-source>Atualizar fonte ativa</button>
+          </div>
+          <div class="saved-sources">
+            <div class="setting-row" data-saved-row="xtream" hidden><span>Xtream Codes salvo</span><button type="button" class="secondary" data-use-saved="xtream">Usar</button></div>
+            <div class="setting-row" data-saved-row="m3u" hidden><span>Lista M3U salva</span><button type="button" class="secondary" data-use-saved="m3u">Usar</button><button type="button" class="secondary" data-forget-m3u>Remover</button></div>
+          </div>
+          <p data-sources-status role="status" hidden></p>
+        </section>
+        <section data-settings-panel="home" hidden>
+          <h3>Personalizar Início</h3>
+          <label class="setting-row"><input type="checkbox" data-home-section="guide"> Agora na TV</label>
+          <label class="setting-row"><input type="checkbox" data-home-section="resume"> Continuar assistindo</label>
+          <label class="setting-row"><input type="checkbox" data-home-section="recent"> Adicionados recentemente</label>
+          <button type="button" class="secondary" data-reset-home>Restaurar seções padrão</button>
+        </section>
+        <section data-settings-panel="playback" hidden>
+          <h3>Reprodução</h3>
+          <label class="setting-row">Volume inicial <input type="range" min="0" max="100" data-default-volume aria-label="Volume inicial"><output data-default-volume-value></output></label>
+          <label class="setting-row">Formato preferido de TV <select data-live-format><option value="auto">Automático</option><option value="m3u8">HLS</option><option value="ts">MPEG-TS</option></select></label>
+          <label class="setting-row"><input type="checkbox" data-auto-watched> Marcar assistido automaticamente</label>
+          <label class="setting-row"><input type="checkbox" data-hide-watched> Ocultar assistidos no catálogo</label>
+          <div class="desktop-settings-actions"><button type="button" class="secondary" data-link>Abrir link de vídeo</button><button type="button" class="secondary" data-settings-file>Abrir vídeo local</button></div>
+        </section>
+        <section data-settings-panel="performance" hidden>
+          <h3>Desempenho</h3>
+          <label class="setting-row"><input type="checkbox" data-light-mode aria-describedby="light-mode-description"> Modo leve</label>
+          <p class="meta" id="light-mode-description">Desativa as animações da interface e mantém o destaque fixo. Os avisos de carregamento continuam visíveis.</p>
+          <label class="setting-row"><input type="checkbox" data-motion-setting> Estrelas cadentes</label>
+          <label class="setting-row"><input type="checkbox" data-rotation-setting> Girar destaques automaticamente</label>
+        </section>
+        <section data-settings-panel="language" hidden>
+          <h3>Idioma e créditos</h3>
+          <label class="setting-row">Idioma dos menus <select data-ui-language><option value="pt-BR">Português (Brasil)</option><option value="en-US">English</option><option value="es-ES">Español</option></select></label>
+          <label class="setting-row">Idioma da sinopse <select data-synopsis-language><option value="pt-BR">Português (Brasil)</option><option value="pt-PT">Português (Portugal)</option><option value="en-US">English</option><option value="es-ES">Español</option><option value="fr-FR">Français</option><option value="de-DE">Deutsch</option><option value="it-IT">Italiano</option></select></label>
+          <button type="button" class="secondary" data-credits>Créditos</button>
+        </section>
+      </div>
+    </div>
+  </div>
+</dialog>
+<dialog data-vod-dialog aria-labelledby="cinenauta-vod-title">
+  <div class="vod-frame"><div class="photo vod-art" data-video-surface></div>
+  <div class="dialog-body vod-overlay">
+    <h2 id="cinenauta-vod-title"></h2>
+    <p data-vod-status role="status">Abrindo vídeo…</p>
+    <div class="vod-controls">
+      <button type="button" class="secondary" data-vod-toggle>Pausar</button>
+      <label class="vod-time"><output data-vod-position>0:00</output><input type="range" min="0" value="0" aria-label="Minutagem da reprodução"><span data-vod-duration></span></label>
+      <button type="button" class="secondary" data-tracks>Áudio e legendas</button>
+      <label class="meta vod-volume">Volume <input type="range" min="0" max="100" data-vod-volume aria-label="Volume"></label>
+      <button type="button" class="secondary" data-expand-vod>Tela cheia</button>
+      <form method="dialog"><button type="submit" class="primary">Fechar</button></form>
+    </div>
+    <div class="track-controls" hidden>
+      <label>Áudio <select data-audio></select></label>
+      <label>Legendas <select data-subtitles></select></label>
+    </div>
+  </div>
+  </div>
+</dialog>
+<dialog data-source-dialog aria-labelledby="source-title">
+  <div class="dialog-body">
+    <h2 id="source-title">Conexão Xtream Codes</h2>
+    <form data-source-form>
+      <label>Servidor <input name="server" type="url" placeholder="https://servidor:porta" required></label>
+      <label>Usuário <input name="user" autocomplete="off" required></label>
+      <label>Senha <input name="password" type="password" autocomplete="off" required></label>
+      <label class="remember"><input name="remember" type="checkbox" checked> Lembrar neste computador</label>
+      <p role="status" data-source-status></p>
+      <div class="desktop-settings-actions">
+        <button type="submit" class="primary">Conectar</button>
+        <button type="button" class="secondary" data-forget>Esquecer perfil salvo</button>
+        <button type="button" class="secondary" data-close-source>Fechar</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+<dialog data-playlist-dialog aria-labelledby="playlist-title">
+  <div class="dialog-body">
+    <h2 id="playlist-title">Adicionar lista M3U</h2>
+    <form data-playlist-form>
+      <label>Endereço da lista <input name="location" type="url" placeholder="https://servidor/lista.m3u" required></label>
+      <label class="remember"><input name="remember" type="checkbox" checked> Lembrar neste computador</label>
+      <p role="status" data-playlist-status></p>
+      <div class="desktop-settings-actions">
+        <button type="submit" class="primary">Abrir URL</button>
+        <button type="button" class="secondary" data-playlist-file>Escolher arquivo</button>
+        <button type="button" class="secondary" data-close-playlist>Fechar</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+<dialog data-link-dialog aria-labelledby="link-title">
+  <div class="dialog-body"><h2 id="link-title">Abrir link</h2>
+    <form data-link-form><label>Endereço do vídeo <input name="source" type="url" required></label>
+    <p data-link-status role="status"></p>
+    <div class="desktop-settings-actions"><button class="primary" type="submit">Abrir</button>
+    <button class="secondary" type="button" data-close-link>Fechar</button></div></form>
+  </div>
+</dialog>
+</section></body></html>

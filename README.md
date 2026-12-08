@@ -24,7 +24,9 @@ Alterne entre **TV**, **Filmes** e **Séries** na barra superior. Filmes e séri
 
 Use **Marcar como assistido** na página de detalhes. Em **Configurações → Reprodução**, escolha se o aplicativo deve marcar títulos ao fim da reprodução e ocultar títulos assistidos do catálogo. A bolinha verde identifica episódios novos nas séries acompanhadas. A minutagem e o histórico ficam em `%LOCALAPPDATA%\Player IPTV\catalog.sqlite3`.
 
-As sinopses e os nomes de elenco vêm do provedor. Quando a integração opcional com o TMDB encontra o título, ela complementa a sinopse no idioma configurado e adiciona as fotos e a imagem panorâmica disponíveis. Use um token de leitura na variável `CINENAUTA_TMDB_TOKEN` e, se quiser alterar o idioma padrão, defina `CINENAUTA_LANGUAGE` (por exemplo, `en-US`).
+**Favoritos** aparece em Filmes ou Séries quando há itens favoritados nessa seção. Em **Fila**, filmes e séries ficam juntos na ordem escolhida. Adicione pelo botão na página de detalhes e use as setas da fila para mudar a posição. A fila é salva localmente por fonte.
+
+As sinopses e os nomes de elenco vêm do provedor. Quando a integração opcional com o TMDB encontra o título, ela complementa a sinopse, as fotos e a imagem panorâmica disponíveis. Para ampliar a busca por elenco, salve um token de leitura do TMDB em **Configurações → Idioma**. Ele é criptografado pelo Windows. A variável `CINENAUTA_TMDB_TOKEN` também pode ser usada.
 
 Logotipo do TMDB por Travis Bell, distribuído sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) na [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg). A cópia usada no app é uma versão rasterizada do original.
 

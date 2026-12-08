@@ -38,13 +38,19 @@ class XtreamProfile:
     def __init__(self, path=None):
         self.path = path if path is not None else Path(os.environ["LOCALAPPDATA"]) / "Player IPTV" / "xtream.dpapi"
 
-    def load(self):
+    def read(self):
         try:
             data = self.path.read_bytes()
         except FileNotFoundError:
             return None
+        return json.loads(protect(data, decrypt=True))
+
+    def load(self):
         try:
-            server, username, password = json.loads(protect(data, decrypt=True))
+            record = self.read()
+            if record is None:
+                return None
+            server, username, password = record
             if not all(isinstance(value, str) for value in (server, username, password)):
                 raise ValueError
             return Xtream(server, username, password)
@@ -74,11 +80,9 @@ class XtreamProfile:
 
 class PlaylistProfile(XtreamProfile):
     def load(self):
-        try:
-            data = self.path.read_bytes()
-        except FileNotFoundError:
+        record = self.read()
+        if record is None:
             return None
-        record = json.loads(protect(data, decrypt=True))
         if (not isinstance(record, dict) or record.get("mode") not in ("url", "file")
                 or not isinstance(record.get("location"), str)):
             raise ValueError("A lista M3U salva está inválida.")

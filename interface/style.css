@@ -371,6 +371,21 @@ html,body{margin:0;min-height:100%;background:#090f24}
 #cinenauta-windows .catalog-scroll,#cinenauta-windows .movie-detail{min-height:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;padding-bottom:20px}
 #cinenauta-windows .catalog-options{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:6px}
 #cinenauta-windows .catalog-options .catalog-tabs{border:0;padding:0}
+#cinenauta-windows .catalog-tabs button{display:inline-flex;align-items:center;gap:6px}
+#cinenauta-windows .catalog-count{display:inline-grid;place-items:center;min-width:19px;padding:1px 5px;border-radius:20px;background:#263d5b;color:#bceafa;font-size:11px;font-variant-numeric:tabular-nums}
+#cinenauta-windows .catalog-pills{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:5px}
+#cinenauta-windows .catalog-pill{display:inline-flex;align-items:center;padding:2px 5px;border-radius:16px;background:#203754;color:#c2d8f3;font-size:10px;white-space:nowrap}
+#cinenauta-windows .pill-watched{color:#a2ebc2;background:#16352f}
+#cinenauta-windows .pill-favorite{color:#ffdf9b;background:#3a3025}
+#cinenauta-windows .pill-queue{color:#cfc1ff;background:#30274b}
+#cinenauta-windows .catalog-queue{display:grid;gap:7px;padding:0;margin:12px 4px 0 23px}
+#cinenauta-windows .catalog-queue li::marker{color:var(--sub);font-variant-numeric:tabular-nums}
+#cinenauta-windows .queue-row{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#111c35}
+#cinenauta-windows .queue-row .queue-title{display:inline-grid;gap:2px;max-width:calc(100% - 120px);color:var(--ink);text-align:start;overflow-wrap:anywhere;background:none;border:0;padding:3px 5px}
+#cinenauta-windows .queue-actions{float:inline-end;display:flex;gap:3px}
+#cinenauta-windows .queue-actions button{min-height:32px;min-width:32px;padding:3px 6px;font-weight:700}
+#cinenauta-windows .metadata-settings{display:grid;gap:6px;margin-block:10px;padding-block:9px;border-block:1px solid var(--line)}
+#cinenauta-windows .metadata-settings input{width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--night)}
 #cinenauta-windows .catalog-size{position:relative;color:var(--sub);font-size:13px}
 #cinenauta-windows .catalog-size summary{cursor:pointer;padding:6px 8px;border-radius:7px}
 #cinenauta-windows .catalog-size summary:hover,#cinenauta-windows .catalog-size[open] summary{background:#1f3450;color:var(--cyan)}

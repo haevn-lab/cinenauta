@@ -1,4 +1,4 @@
-"""Private, per-account favorites and playback history."""
+"""Private, per-account favorites, viewing queue and playback history."""
 from contextlib import closing
 from dataclasses import dataclass
 from hashlib import sha256
@@ -61,6 +61,10 @@ class WatchHistory:
                     has_new INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (account, title)
                 );
+                CREATE TABLE IF NOT EXISTS watch_queue (
+                    account TEXT, section TEXT, title TEXT, name TEXT NOT NULL, position INTEGER NOT NULL,
+                    PRIMARY KEY (account, section, title)
+                );
             """)
 
     def connect(self):
@@ -90,6 +94,40 @@ class WatchHistory:
         with closing(self.connect()) as database, database:
             return dict(database.execute("SELECT title, added FROM watched_titles WHERE account=? AND section=?",
                                          (account, section)))
+
+    @staticmethod
+    def _queue_rows(database, account):
+        return [{"section": section, "id": title, "name": name, "position": position}
+                for section, title, name, position in database.execute(
+                    "SELECT section, title, name, position FROM watch_queue WHERE account=? ORDER BY position",
+                    (account,))]
+
+    def watch_queue(self, account):
+        with closing(self.connect()) as database:
+            return self._queue_rows(database, account)
+
+    def change_queue(self, account, section, title, action, name=""):
+        with closing(self.connect()) as database, database:
+            database.execute("BEGIN IMMEDIATE")
+            if action == "add":
+                database.execute("""INSERT OR IGNORE INTO watch_queue
+                    SELECT ?, ?, ?, ?, COALESCE(MAX(position), 0) + 1 FROM watch_queue WHERE account=?""",
+                    (account, section, title, name, account))
+            elif action == "remove":
+                database.execute("DELETE FROM watch_queue WHERE account=? AND section=? AND title=?",
+                                 (account, section, title))
+            else:
+                rows = self._queue_rows(database, account)
+                at = next((index for index, row in enumerate(rows)
+                           if row["section"] == section and row["id"] == title), None)
+                step = -1 if action == "up" else 1
+                if at is not None and 0 <= at + step < len(rows):
+                    other = rows[at + step]
+                    database.executemany("UPDATE watch_queue SET position=? WHERE account=? AND section=? AND title=?", (
+                        (other["position"], account, section, title),
+                        (rows[at]["position"], account, other["section"], other["id"]),
+                    ))
+            return self._queue_rows(database, account)
 
     def mark_watched(self, account, section, title, enabled, added=0, episodes=()):
         with closing(self.connect()) as database, database:

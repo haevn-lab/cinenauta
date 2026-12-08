@@ -101,6 +101,15 @@ class Desktop:
         self.profile = profile if profile is not None else XtreamProfile()
         saved_path = getattr(self.profile, "path", None)
         self.playlist_profile = PlaylistProfile(saved_path.with_name("m3u.dpapi")) if saved_path else None
+        self.metadata_profile = XtreamProfile(saved_path.with_name("tmdb.dpapi")) if saved_path else None
+        self.tmdb_token = ""
+        self.metadata_revision = 0
+        try:
+            record = self.metadata_profile.read() if self.metadata_profile else None
+            if isinstance(record, str):
+                self.tmdb_token = record
+        except (OSError, ValueError):
+            pass
         try:
             self.history = history if history is not None else WatchHistory()
         except (OSError, sqlite3.Error):
@@ -124,6 +133,7 @@ class Desktop:
         self.playback = {"state": "idle"}
         self.volume = 75
         self.auto_watched = True
+        self.vod_fullscreen_restore = None
         self.live = None
         self.attempts = []
         self.recovery = []
@@ -386,13 +396,13 @@ class Desktop:
 
     def home_trending(self):
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="tmdb-trending") as pool:
-            results = pool.map(lambda kind: trending_titles(kind, self.language), ("movie", "tv"))
+            results = pool.map(lambda kind: trending_titles(kind, self.language, self.tmdb_token), ("movie", "tv"))
             return dict(zip(HOME_CATALOGS, results))
 
     def search_cast(self, section, query):
         if section not in HOME_CATALOGS or not isinstance(query, str) or not 3 <= len(query.strip()) <= 100:
             return {"ids": [], "limited": False}
-        token = os.environ.get("CINENAUTA_TMDB_TOKEN")
+        token = self.tmdb_token or os.environ.get("CINENAUTA_TMDB_TOKEN")
         try:
             _, _, catalog = self._catalog(section)
             with self.lock:
@@ -426,7 +436,9 @@ class Desktop:
             client, account, catalog = self._catalog(section)
             title = catalog[identifier]
             key = (section, identifier)
-            cached = self.details_cache.get(key)
+            with self.lock:
+                cached = self.details_cache.get(key)
+                metadata_revision = self.metadata_revision
             if cached is None:
                 try:
                     info, episodes = client.title_details(section, title)
@@ -434,13 +446,14 @@ class Desktop:
                     if section == "Séries":
                         raise
                     info, episodes = {}, []
-                detail = metadata(title, section, info, self.language)
+                detail = metadata(title, section, info, self.language, self.tmdb_token)
                 genre = str(info.get("genre") or "").strip() if isinstance(info, dict) else ""
                 with self.lock:
                     if self.client is not client:
                         return {}
                     self.episodes[identifier] = {episode.stream_id: episode for episode in episodes}
-                    self.details_cache[key] = (detail, episodes, genre)
+                    if self.metadata_revision == metadata_revision:
+                        self.details_cache[key] = (detail, episodes, genre)
             else:
                 detail, episodes, genre = cached
             favorites, progress = self._history(account, section)
@@ -474,7 +487,29 @@ class Desktop:
         if language in ("pt-BR", "pt-PT", "en-US", "es-ES", "fr-FR", "de-DE", "it-IT"):
             with self.lock:
                 self.language = language
+                self.metadata_revision += 1
                 self.details_cache.clear()
+
+    def metadata_settings(self):
+        return {"configured": bool(self.tmdb_token or os.environ.get("CINENAUTA_TMDB_TOKEN")),
+                "saved": bool(self.tmdb_token)}
+
+    def set_tmdb_token(self, token):
+        if not isinstance(token, str) or len(token) > 2048 or (token and (not token.isascii() or not re.fullmatch(r"[\w.-]+", token))):
+            return {"error": "Use um token de leitura válido do TMDB."}
+        try:
+            if self.metadata_profile:
+                if token:
+                    self.metadata_profile.write(token)
+                else:
+                    self.metadata_profile.forget()
+        except OSError:
+            return {"error": "Não foi possível atualizar o token salvo."}
+        with self.lock:
+            self.tmdb_token = token
+            self.metadata_revision += 1
+            self.details_cache.clear()
+        return self.metadata_settings()
 
     def set_live_format(self, value):
         if value in ("auto", "m3u8", "ts"):
@@ -490,6 +525,27 @@ class Desktop:
             return {"favorite": bool(enabled)}
         except (OSError, sqlite3.Error):
             return {"error": "Não foi possível salvar nos favoritos."}
+
+    def watch_queue(self):
+        with self.lock:
+            account = self.account
+        try:
+            return {"items": self.history.watch_queue(account) if self.history and account else []}
+        except (OSError, sqlite3.Error):
+            return {"error": "Não foi possível carregar a fila."}
+
+    def change_queue(self, section, identifier, action):
+        if section not in HOME_CATALOGS or action not in ("add", "remove", "up", "down"):
+            return {"error": "Operação de fila inválida."}
+        with self.lock:
+            account = self.account
+            title = self.catalogs.get(section, {}).get(identifier)
+        if not self.history or not account or (action == "add" and title is None):
+            return {"error": "Título ou histórico local indisponível."}
+        try:
+            return {"items": self.history.change_queue(account, section, identifier, action, title.name if title else "")}
+        except (OSError, sqlite3.Error):
+            return {"error": "Não foi possível atualizar a fila."}
 
     def guide(self, identifier):
         if identifier not in self.catalogs.get("TV ao vivo", {}):
@@ -684,6 +740,10 @@ class Desktop:
                 self._save_watch(final=False)
             playback.update(position=self.watch.position, duration=self.watch.duration,
                             seekable=bool(self.player.media_player_is_seekable(handle)))
+        elif not self.live:
+            playback.update(position=max(0, self.player.media_player_get_time(handle)),
+                            duration=max(0, self.player.media_player_get_length(handle)),
+                            seekable=bool(self.player.media_player_is_seekable(handle)))
         if state == State.PLAYING:
             if not self.playing_since:
                 self.playing_since = monotonic()
@@ -768,6 +828,23 @@ class Desktop:
     def fullscreen(self):
         self.window.toggle_fullscreen()
 
+    def set_vod_fullscreen(self, enabled):
+        from System import Action
+
+        def update():
+            native = self.window.native
+            if enabled and self.vod_fullscreen_restore is None:
+                self.vod_fullscreen_restore = bool(native.is_fullscreen)
+                if not native.is_fullscreen:
+                    native.toggle_fullscreen()
+            elif not enabled and self.vod_fullscreen_restore is not None:
+                restore = self.vod_fullscreen_restore
+                self.vod_fullscreen_restore = None
+                if bool(native.is_fullscreen) != restore:
+                    native.toggle_fullscreen()
+
+        self.window.native.BeginInvoke(Action(update))
+
     def place_video(self, bounds):
         if not self.panel or self.closing:
             return
@@ -802,9 +879,10 @@ class Desktop:
         window.expose(self.restore, self.connect, self.forget, self.catalog, self.details, self.favorite,
                       self.set_language, self.guide, self.home_guide, self.play, self.open_file, self.open_link, self.stop,
                       self.status, self.pause, self.seek, self.set_volume, self.tracks, self.set_track,
-                      self.fullscreen, self.place_video, self.highlight_accent, self.refresh_home_catalogs,
+                      self.fullscreen, self.set_vod_fullscreen, self.place_video, self.highlight_accent, self.refresh_home_catalogs,
                       self.home_trending, self.mark_watched, self.set_auto_watched, self.search_cast,
-                      self.refresh_series_updates)
+                      self.refresh_series_updates, self.watch_queue, self.change_queue,
+                      self.metadata_settings, self.set_tmdb_token)
         window.expose(self.sources, self.use_saved_source, self.add_playlist_url, self.add_playlist_file,
                       self.reload_source, self.forget_playlist, self.set_live_format)
         window.events.before_show += self._attach_panel

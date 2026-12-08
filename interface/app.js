@@ -15,6 +15,30 @@
   };
   uiLanguage.value = localStorage.getItem("uiLanguage") || "pt-BR";
   const labels = () => uiText[uiLanguage.value] || uiText["pt-BR"];
+  const libraryText = {
+    "pt-BR": {all:"Todas",queue:"Fila",queued:"Na fila",add:"Adicionar à fila",remove:"Remover da fila",up:"Subir",down:"Descer",
+      emptyQueue:"Adicione filmes ou séries à fila para organizar o que assistir.",unavailable:"Indisponível na fonte",
+      favorited:"Favoritado",favorite:"Favoritar",watched:"Assistido",mark:"Marcar como assistido",newEpisodes:"Novos episódios",
+      titles:"títulos",title:"título",loadingDetails:"Carregando detalhes…",noSummary:"Sinopse indisponível.",castLimited:"Busca limitada ao elenco da lista e do cache local. Configure o TMDB em Configurações → Idioma.",
+      notFound:"Nenhum título encontrado.",watch:"Assistir",episode:"Assistir episódio",resume:"Retomar em"},
+    "en-US": {all:"All",queue:"Queue",queued:"Queued",add:"Add to queue",remove:"Remove from queue",up:"Move up",down:"Move down",
+      emptyQueue:"Add movies or series to arrange what to watch next.",unavailable:"Unavailable from this source",
+      favorited:"Favorited",favorite:"Add to favorites",watched:"Watched",mark:"Mark as watched",newEpisodes:"New episodes",
+      titles:"titles",title:"title",loadingDetails:"Loading details…",noSummary:"Synopsis unavailable.",castLimited:"Search uses local cast metadata. Configure TMDB in Settings → Language.",
+      notFound:"No titles found.",watch:"Watch",episode:"Watch episode",resume:"Resume at"},
+    "es-ES": {all:"Todas",queue:"Cola",queued:"En cola",add:"Añadir a la cola",remove:"Quitar de la cola",up:"Subir",down:"Bajar",
+      emptyQueue:"Añade películas o series para organizar qué ver después.",unavailable:"No disponible en esta fuente",
+      favorited:"Favorito",favorite:"Añadir a favoritos",watched:"Visto",mark:"Marcar como visto",newEpisodes:"Episodios nuevos",
+      titles:"títulos",title:"título",loadingDetails:"Cargando detalles…",noSummary:"Sinopsis no disponible.",castLimited:"La búsqueda usa el reparto local. Configura TMDB en Ajustes → Idioma.",
+      notFound:"No se encontraron títulos.",watch:"Ver",episode:"Ver episodio",resume:"Reanudar en"}
+  };
+  const library = () => libraryText[uiLanguage.value] || libraryText["pt-BR"];
+  const supportingText = {
+    "pt-BR": ["Voltar ao catálogo","Episódios","Elenco","Pausar","Continuar","Áudio e legendas","Tela cheia","Sair da tela cheia","Fechar","Volume","Fontes","Início","Reprodução","Desempenho","Idioma","Marcar assistido automaticamente","Ocultar assistidos no catálogo","Adicionar Xtream Codes","Adicionar lista M3U","Atualizar fonte ativa","Abrindo vídeo…","Reprodução pausada","Reprodução encerrada.","Não foi possível abrir este vídeo.","Selecionar faixa"],
+    "en-US": ["Back to library","Episodes","Cast","Pause","Resume","Audio and subtitles","Fullscreen","Exit fullscreen","Close","Volume","Sources","Home","Playback","Performance","Language","Automatically mark as watched","Hide watched titles","Add Xtream Codes","Add M3U playlist","Refresh active source","Opening video…","Playback paused","Playback ended.","Couldn't open this video.","Select track"],
+    "es-ES": ["Volver al catálogo","Episodios","Reparto","Pausar","Continuar","Audio y subtítulos","Pantalla completa","Salir de pantalla completa","Cerrar","Volumen","Fuentes","Inicio","Reproducción","Rendimiento","Idioma","Marcar como visto automáticamente","Ocultar títulos vistos","Añadir Xtream Codes","Añadir lista M3U","Actualizar fuente activa","Abriendo vídeo…","Reproducción pausada","Reproducción terminada.","No se pudo abrir el vídeo.","Seleccionar pista"]
+  };
+  const support = () => supportingText[uiLanguage.value] || supportingText["pt-BR"];
   const catalogScroll = find(".catalog-scroll");
   const autoWatched = find("[data-auto-watched]");
   const hideWatched = find("[data-hide-watched]");
@@ -23,6 +47,9 @@
   let castResult;
   let visibleCatalogItems = [];
   let seriesUpdatesRequest;
+  let watchQueue = [];
+  let queueRequest;
+  let queueChanging = false;
   const category = find(".tuner select");
   const settings = find("[data-settings-dialog]");
   const sourceDialog = find("[data-source-dialog]");
@@ -302,7 +329,7 @@
 
   function renderHomeShelves() {
     const titles = catalogNames.flatMap(section => catalogs.get(section) || []);
-    const unfinished = titles.filter(item => item.last && item.progress > 0 && item.progress < 1)
+    const unfinished = titles.filter(item => item.last && item.progress > 0 && item.progress < 1 && (!item.watched || item.newEpisodes))
       .sort((left,right) => right.last - left.last).slice(0,4);
     const recent = titles.filter(item => item.added > 0)
       .sort((left,right) => right.added - left.added).slice(0,4);
@@ -793,23 +820,50 @@
 
   function renderCatalog() {
     const catalog = currentItems();
+    const copy = library();
+    const favoriteCount = catalog.filter(item=>item.favorite).length;
+    const favoriteTab = find('[data-catalog-tab="favorites"]');
+    favoriteTab.hidden = favoriteCount === 0;
+    find("[data-favorites-count]").textContent = favoriteCount;
+    if (favoriteTab.hidden && catalogTab === "favorites") catalogTab = "all";
+    const queueCount = find("[data-queue-count]");
+    queueCount.hidden = !watchQueue.length;
+    queueCount.textContent = watchQueue.length;
     const categories = ["", ...new Set(catalog.map(item => item.category))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
     const list = find(".category-list");
-    const categoryKey = JSON.stringify([currentPage,categories]);
+    const categoryKey = JSON.stringify([currentPage,uiLanguage.value,categories]);
     if (list.dataset.categories !== categoryKey) {
       list.dataset.section = currentPage;
       list.dataset.categories = categoryKey;
       list.replaceChildren();
       for (const name of categories) {
-        const button = element("button","",name || "Todas");
+        const button = element("button","",name || copy.all);
         button.type = "button";
         button.dataset.category = name;
-        button.onclick = () => {catalogCategory=name;search.value="";castResult=undefined;catalogScroll.scrollTop=0;detail=null;render();};
+        button.onclick = () => {catalogCategory=name;if(catalogTab==="queue")catalogTab="all";search.value="";castResult=undefined;catalogScroll.scrollTop=0;detail=null;render();};
         list.append(button);
       }
     }
     for (const button of list.children) button.setAttribute("aria-pressed",String(button.dataset.category===catalogCategory));
     if (detail) {renderDetail();return;}
+    for (const button of all("[data-catalog-tab]")) button.setAttribute("aria-pressed",String(button.dataset.catalogTab===catalogTab));
+    const cards = find(".cards");
+    const empty = find("[data-no-titles]");
+    const queueOpen = catalogTab === "queue";
+    const queueItems = find("[data-queue-items]");
+    find(".catalog-size").hidden = queueOpen;
+    cards.hidden = queueOpen;
+    queueItems.hidden = !queueOpen;
+    if (queueOpen) {
+      visibleCatalogItems = [];
+      cards.replaceChildren();
+      empty.hidden = Boolean(watchQueue.length);
+      empty.textContent = copy.emptyQueue;
+      find("[data-catalog-status]").textContent = `${watchQueue.length} ${watchQueue.length === 1 ? copy.title : copy.titles}`;
+      renderQueue();
+      return;
+    }
+    queueItems.replaceChildren();
     const query = normalize(search.value.trim());
     const matchedActors = castResult?.query === query ? castResult.ids : new Set();
     const filtered = catalog.filter(item => (query || !catalogCategory || item.category===catalogCategory) &&
@@ -817,24 +871,23 @@
       (query || catalogTab!=="favorites" || item.favorite) &&
       (query || catalogTab!=="recent" || item.last || item.watched) &&
       (query || catalogTab!=="watched" || item.watched) &&
-      (!hideWatched.checked || ["recent","watched"].includes(catalogTab) || !item.watched || item.newEpisodes));
+      (!hideWatched.checked || catalogTab!=="all" || !item.watched || item.newEpisodes));
     if (catalogTab==="recent") filtered.sort((a,b)=>b.last-a.last);
-    for (const button of all("[data-catalog-tab]")) button.setAttribute("aria-pressed",String(button.dataset.catalogTab===catalogTab));
-    const cards = find(".cards");
     gridSize.value = sizes[currentPage];
     cards.style.setProperty("--catalog-columns",sizes[currentPage]);
     cards.replaceChildren();
-    const empty = find("[data-no-titles]");
     empty.hidden = filtered.length !== 0;
-    empty.textContent = emptyMessage("títulos");
+    empty.textContent = !connected || inflight.has(currentPage) || errors.has(currentPage) ? emptyMessage("títulos") : copy.notFound;
     visibleCatalogItems = filtered;
-    find("[data-catalog-status]").textContent = filtered.length + (filtered.length === 1 ? " título" : " títulos") +
-      (query && castResult?.query === query && castResult.limited ? " · Elenco disponível na fonte. Configure o TMDB para ampliar a busca." : "");
+    find("[data-catalog-status]").textContent = `${filtered.length} ${filtered.length === 1 ? copy.title : copy.titles}` +
+      (query && castResult?.query === query && castResult.limited ? " · " + copy.castLimited : "");
     appendCatalogCards();
   }
 
   function appendCatalogCards() {
     const cards = find(".cards");
+    const copy = library();
+    const queued = new Set(watchQueue.map(item=>item.section + ":" + item.id));
     const start = cards.children.length;
     for (const item of visibleCatalogItems.slice(start,start+48)) {
       const card = element("button","poster");
@@ -842,16 +895,88 @@
       const art = element("span","poster-art");
       if (item.cover) art.append(image(item.cover));
       if (item.newEpisodes) {
-        const badge = element("span","catalog-new","Novos episódios");
+        const badge = element("span","catalog-new",copy.newEpisodes);
         art.append(badge);
       }
       const label = element("span","poster-details");
       label.append(element("strong","",item.name),element("small","",item.category));
-      if (item.watched && !item.newEpisodes) label.append(element("small","","✓ Assistido"));
-      else if (item.progress) label.append(progress(item.progress));
+      const pills = element("span","catalog-pills");
+      if (item.watched && !item.newEpisodes) pills.append(element("span","catalog-pill pill-watched","✓ " + copy.watched));
+      if (item.favorite) pills.append(element("span","catalog-pill pill-favorite","★ " + copy.favorited));
+      if (queued.has(item.section + ":" + item.id)) pills.append(element("span","catalog-pill pill-queue",copy.queued));
+      if (pills.children.length) label.append(pills);
+      if (item.progress && (!item.watched || item.newEpisodes)) label.append(progress(item.progress));
       card.append(art,label);
       card.onclick = () => openTitle(item);
       cards.append(card);
+    }
+  }
+
+  function renderQueue() {
+    const copy = library();
+    const bySection = new Map(catalogNames.map(section=>[section,new Map((catalogs.get(section) || []).map(item=>[item.id,item]))]));
+    const list = find("[data-queue-items]");
+    list.replaceChildren();
+    watchQueue.forEach((entry,index) => {
+      const row = element("li","queue-row");
+      const item = bySection.get(entry.section)?.get(entry.id);
+      const title = element("button","queue-title");
+      title.type = "button";
+      title.disabled = !item;
+      title.append(element("strong","",item?.name || entry.name));
+      title.append(element("span","meta",labels()[entry.section === "Filmes" ? 2 : 3] + (item ? "" : " · " + copy.unavailable)));
+      if (item) title.onclick = () => openTitle(item);
+      const actions = element("div","queue-actions");
+      for (const [action, glyph, label, disabled] of [
+        ["up","↑",copy.up,index === 0], ["down","↓",copy.down,index === watchQueue.length-1], ["remove","×",copy.remove,false]
+      ]) {
+        const button = element("button","secondary",glyph);
+        button.type = "button";
+        button.dataset.queueAction = action;
+        button.setAttribute("aria-label",label + ": " + entry.name);
+        button.disabled = disabled || queueChanging;
+        button.onclick = async () => {
+          if (!await changeQueue(entry,action)) return;
+          const moved = watchQueue.findIndex(item=>item.section===entry.section && item.id===entry.id);
+          const row = list.children[moved < 0 ? Math.min(index,list.children.length-1) : moved];
+          const control = row?.querySelector(`[data-queue-action="${action}"]:not(:disabled)`);
+          (control || row?.querySelector("[data-queue-action=remove]") || find('[data-catalog-tab="queue"]')).focus();
+        };
+        actions.append(button);
+      }
+      row.append(title,actions);
+      list.append(row);
+    });
+  }
+
+  async function loadWatchQueue() {
+    const request = api("watch_queue");
+    queueRequest = request;
+    const result = await request.catch(()=>({}));
+    if (queueRequest !== request || !Array.isArray(result.items)) return;
+    watchQueue = result.items;
+    if (catalogNames.includes(currentPage)) renderCatalog();
+  }
+
+  async function changeQueue(item, action) {
+    if (queueChanging) return false;
+    queueChanging = true;
+    const profile = homeProfile;
+    queueRequest = undefined;
+    try {
+      const result = await api("change_queue",item.section,item.id,action);
+      if (homeProfile !== profile) return false;
+      if (!Array.isArray(result.items)) {
+        message(library().queue,result.error);
+        return false;
+      }
+      watchQueue = result.items;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      queueChanging = false;
+      if (catalogNames.includes(currentPage)) renderCatalog();
     }
   }
 
@@ -872,7 +997,9 @@
   }
 
   async function openTitle(item) {
+    const fromQueue = catalogTab === "queue";
     if (item.section !== currentPage) await navigate(item.section);
+    if (fromQueue) catalogTab = "queue";
     const request = {item};
     detail = request;
     render();
@@ -891,20 +1018,31 @@
 
   function renderDetail() {
     const {item,data} = detail;
+    const copy = library();
     find("#cinenauta-film-title").textContent = data?.name || item.name;
     find("[data-film-meta]").textContent = [data?.year || item.year,item.category].filter(Boolean).join(" · ");
-    find("[data-film-summary]").textContent = !data ? "Carregando detalhes…" : data.error || data.summary || "Sinopse indisponível.";
+    find("[data-film-summary]").textContent = !data ? copy.loadingDetails : data.error || data.summary || copy.noSummary;
     setImage(find("[data-detail-art]"),data?.cover || item.cover);
     const people = find(".people");
     people.replaceChildren();
     for (const [name,photo] of (data?.cast || [])) {
-      const person = element("div","person");
+      const person = element("button","person");
+      person.type = "button";
       if (photo) {
         const portrait = element("div","portrait");
         portrait.append(image(photo));
         person.append(portrait);
       }
       person.append(element("span","",name));
+      person.onclick = () => {
+        detail=null;
+        catalogTab="all";
+        search.value=name;
+        catalogScroll.scrollTop=0;
+        queueCastSearch();
+        render();
+        search.focus();
+      };
       people.append(person);
     }
     people.parentElement.hidden = !people.children.length;
@@ -913,17 +1051,24 @@
     credits.textContent = data?.credits || "";
     const favorite = find("[data-film-favorite]");
     favorite.setAttribute("aria-pressed",String(Boolean(item.favorite)));
-    favorite.querySelector("span").textContent = item.favorite ? "Favoritado" : "Favoritar";
+    favorite.querySelector("span").textContent = item.favorite ? copy.favorited : copy.favorite;
     const watched = find("[data-film-watched]");
     watched.setAttribute("aria-pressed",String(Boolean(item.watched && !item.newEpisodes)));
-    watched.textContent = item.watched && !item.newEpisodes ? "✓ Assistido" : "Marcar como assistido";
-    if (item.newEpisodes) find("[data-film-meta]").textContent += " · Novos episódios";
+    watched.textContent = item.watched && !item.newEpisodes ? "✓ " + copy.watched : copy.mark;
+    watched.disabled = !data || Boolean(data.error);
+    const queue = find("[data-film-queue]");
+    const queued = watchQueue.some(entry=>entry.section===item.section && entry.id===item.id);
+    queue.setAttribute("aria-pressed",String(queued));
+    queue.textContent = queued ? copy.queued : copy.add;
+    queue.setAttribute("aria-label",queued ? copy.remove : copy.add);
+    queue.onclick = () => changeQueue(item,queued ? "remove" : "add");
+    if (item.newEpisodes) find("[data-film-meta]").textContent += " · " + copy.newEpisodes;
     const episodes = data?.episodes || [];
     const next = resumeEpisode(episodes);
     const resume = next?.resume || data?.resume || 0;
     const play = find("[data-film-play]");
-    play.disabled = !data || item.section==="Séries" && episodes.length===0;
-    play.querySelector("span").textContent = resume ? "Retomar em " + timecode(resume) : next ? "Assistir episódio" : "Assistir";
+    play.disabled = !data || Boolean(data.error) || item.section==="Séries" && episodes.length===0;
+    play.querySelector("span").textContent = resume ? copy.resume + " " + timecode(resume) : next ? copy.episode : copy.watch;
     play.onclick = () => playTitle(item,next,idLabel(item,next));
     const series = find("[data-episodes-section]");
     series.hidden = item.section!=="Séries" || episodes.length===0;
@@ -937,8 +1082,8 @@
       }
       const row = element("button","episode",episode.name);
       row.type = "button";
-      row.append(element("span","meta",episode.resume ? "Retomar em " + timecode(episode.resume) :
-        episode.watched ? "Assistido" : episode.duration ? timecode(episode.duration) : ""));
+      row.append(element("span","meta",episode.resume ? copy.resume + " " + timecode(episode.resume) :
+        episode.watched ? copy.watched : episode.duration ? timecode(episode.duration) : ""));
       if (episode.duration && episode.watched) row.append(progress(episode.watched/episode.duration));
       row.onclick = () => playTitle(item,episode,idLabel(item,episode));
       list.append(row);
@@ -962,7 +1107,12 @@
     if (!item) return;
     const result = await api("favorite",item.section,item.id,!item.favorite);
     if (result.error) message("Favoritos",result.error);
-    else {item.favorite=result.favorite;render();}
+    else {
+      item.favorite=result.favorite;
+      const updated = (catalogs.get(item.section) || []).find(entry=>entry.id===item.id);
+      if (updated) updated.favorite = result.favorite;
+      render();
+    }
   }
 
   function showVod(name) {
@@ -988,8 +1138,9 @@
   }
 
   function renderVod() {
-    find("[data-vod-status]").textContent = {loading:"Abrindo vídeo…",playing:"",paused:"Reprodução pausada",
-      ended:"Reprodução encerrada.",error:state.message || "Não foi possível abrir este vídeo."}[state.state] || "";
+    const strings = support();
+    find("[data-vod-status]").textContent = {loading:strings[20],playing:"",paused:strings[21],
+      ended:strings[22],error:state.message || strings[23]}[state.state] || "";
     find("[data-vod-status]").hidden = state.state === "playing";
     seek.max=String(state.duration || 1);
     seek.disabled = !state.seekable || !state.duration || state.state==="loading";
@@ -998,7 +1149,7 @@
     find("[data-vod-duration]").textContent=timecode(state.duration);
     const toggle=find("[data-vod-toggle]");
     toggle.disabled = !["playing","paused"].includes(state.state);
-    toggle.textContent = state.state==="paused" ? "Continuar" : "Pausar";
+    toggle.textContent = state.state==="paused" ? strings[4] : strings[3];
   }
 
   function updateVideo() {
@@ -1032,7 +1183,11 @@
       await loadCatalog(previous.item.section,true);
       if (detail?.item.id === previous.item.id && currentPage === previous.item.section) {
         const data=await api("details",currentPage,previous.item.id);
-        if (detail?.item.id===previous.item.id) {detail.data=data;renderDetail();}
+        if (detail?.item.id===previous.item.id && detail.item.section===previous.item.section) {
+          detail.item=(catalogs.get(previous.item.section) || []).find(item=>item.id===previous.item.id) || detail.item;
+          detail.data=data;
+          renderDetail();
+        }
       }
     }
     if (currentPage==="TV ao vivo") renderTvPlayer();
@@ -1068,6 +1223,8 @@
     state={};
     homeProfile=result.profile || "default";
     loadHomePreferences();
+    watchQueue=[];
+    queueRequest=undefined;
     catalogs.clear();
     seriesUpdatesRequest=undefined;
     inflight.clear();
@@ -1096,6 +1253,7 @@
     loadCatalog("TV ao vivo");
     loadCatalog("Filmes");
     loadCatalog("Séries").then(checkSeriesUpdates).catch(()=>{});
+    loadWatchQueue();
     loadHomeTrends();
     refreshHomeGuide();
   }
@@ -1122,7 +1280,27 @@
     for (const panel of all("[data-settings-panel]")) panel.hidden=panel.dataset.settingsPanel !== tab;
     if (!settings.open) settings.showModal();
     if (tab === "sources") refreshSourceSettings();
+    if (tab === "language") api("metadata_settings").then(showMetadataStatus).catch(()=>{});
     updateVideo();
+  }
+
+  function showMetadataStatus(result) {
+    find("[data-clear-tmdb]").disabled = !result.saved;
+    find("[data-metadata-status]").textContent = result.error ||
+      (result.configured ? "TMDB configurado." : "TMDB não configurado. A busca usa o elenco disponível na lista.");
+  }
+
+  async function saveMetadataToken(token) {
+    const result = await api("set_tmdb_token",token);
+    showMetadataStatus(result);
+    if (result.error) return;
+    find("[data-metadata-form]").reset();
+    highlightMetadata.clear();
+    highlightAccents.clear();
+    loadHomeTrends();
+    queueCastSearch();
+    if (detail) await openTitle(detail.item);
+    else if (currentPage === "Início") renderHighlight();
   }
 
   async function refreshSourceSettings() {
@@ -1160,7 +1338,7 @@
   for (const button of all("[data-page-by]")) button.onclick=()=>{offset+=Number(button.dataset.pageBy);render();};
   for (const button of all("[data-channel-filter]")) button.onclick=()=>{channelTab=button.dataset.channelFilter;offset=0;render();};
   for (const button of all("[data-catalog-tab]")) button.onclick=()=>{catalogTab=button.dataset.catalogTab;search.value="";castResult=undefined;catalogScroll.scrollTop=0;render();};
-  search.oninput=()=>{offset=0;catalogScroll.scrollTop=0;queueCastSearch();render();};
+  search.oninput=()=>{offset=0;if(catalogTab==="queue" && search.value)catalogTab="all";catalogScroll.scrollTop=0;queueCastSearch();render();};
   gridSize.onchange=()=>{
     sizes[currentPage]=Number(gridSize.value);
     localStorage.setItem("grid:"+currentPage,gridSize.value);
@@ -1172,9 +1350,34 @@
     const settingsButton=find("[data-settings]");
     settingsButton.replaceChildren(settingsButton.querySelector("i"),document.createTextNode(strings[5]));
     find(".catalog-categories h2").textContent=strings[6];
-    all("[data-catalog-tab]").forEach((button,index)=>{button.textContent=strings[7+index];});
+    const tabs={all:strings[7],favorites:strings[8],recent:strings[9],watched:strings[10],queue:library().queue};
+    all("[data-catalog-tab]").forEach(button=>{
+      const label = button.firstElementChild || button;
+      label.textContent=tabs[button.dataset.catalogTab];
+    });
     find(".catalog-size summary").textContent=strings[11];
     gridSize.setAttribute("aria-label",strings[11]);
+    const phrases = support();
+    const elements = [
+      "[data-film-back]", "[data-episodes-section] h2", null, "[data-vod-toggle]", null,
+      "[data-tracks]", "[data-expand-vod]", null, "[data-vod-dialog] form button", ".vod-volume",
+      "[data-settings-tab=sources]", "[data-settings-tab=home]", "[data-settings-tab=playback]",
+      "[data-settings-tab=performance]", "[data-settings-tab=language]", null,null,
+      "[data-source]", "[data-playlist]", "[data-reload-source]"
+    ];
+    elements.forEach((selector,index) => {
+      const node = selector && find(selector);
+      if (!node) return;
+      if (node.childElementCount) {
+        const text = [...node.childNodes].find(child=>child.nodeType===Node.TEXT_NODE && child.textContent.trim());
+        if (text) text.textContent = phrases[index] + " ";
+      } else node.textContent = phrases[index];
+    });
+    find(".people").parentElement.querySelector("h2").textContent=phrases[2];
+    for (const [input,index] of [[autoWatched,15],[hideWatched,16]]) {
+      const label=input.parentElement;
+      label.replaceChildren(input,document.createTextNode(" " + phrases[index]));
+    }
   }
   uiLanguage.onchange=()=>{
     localStorage.setItem("uiLanguage",uiLanguage.value);
@@ -1273,6 +1476,12 @@
     if (currentPage==="Início") renderHighlight();
   };
   find("[data-settings]").onclick=()=>showSettings();
+  find("[data-metadata-form]").onsubmit=event=>{
+    event.preventDefault();
+    const token=event.currentTarget.elements.token.value.trim();
+    if (token) saveMetadataToken(token).catch(()=>{find("[data-metadata-status]").textContent="Não foi possível salvar o token.";});
+  };
+  find("[data-clear-tmdb]").onclick=()=>saveMetadataToken("").catch(()=>{find("[data-metadata-status]").textContent="Não foi possível remover o token.";});
   for (const tab of all("[data-settings-tab]")) tab.onclick=()=>showSettings(tab.dataset.settingsTab);
   for (const checkbox of all("[data-home-section]")) checkbox.onchange=()=>{
     homePreferences[checkbox.dataset.homeSection]=checkbox.checked;
@@ -1384,18 +1593,40 @@
     else {
       item.watched=result.watched;
       item.newEpisodes=false;
+      const updated = (catalogs.get(item.section) || []).find(entry=>entry.id===item.id);
+      if (updated) {updated.watched=result.watched;updated.newEpisodes=false;}
       if (detail?.item===item) renderDetail();
     }
   };
   find("[data-favorite]").onclick=()=>markFavorite(selected);
   find("[data-toggle]").onclick=()=>api("pause");
   find("[data-vod-toggle]").onclick=()=>api("pause");
-  find("[data-expand-vod]").onclick=event=>{
-    const expanded=vodDialog.classList.toggle("vod-expanded");
-    event.currentTarget.textContent=expanded?"Sair da tela cheia":"Tela cheia";
-    event.currentTarget.setAttribute("aria-pressed",String(expanded));
+  function setVodFullscreen(expanded) {
+    const toggle=find("[data-expand-vod]");
+    vodDialog.classList.toggle("vod-expanded",expanded);
+    toggle.textContent=support()[expanded ? 7 : 6];
+    toggle.setAttribute("aria-pressed",String(expanded));
+    api("set_vod_fullscreen",expanded).catch(()=>{});
     updateVideo();
-  };
+  }
+  find("[data-expand-vod]").onclick=()=>setVodFullscreen(!vodDialog.classList.contains("vod-expanded"));
+  vodDialog.addEventListener("cancel",event=>{
+    if (!vodDialog.classList.contains("vod-expanded")) return;
+    event.preventDefault();
+    setVodFullscreen(false);
+  });
+  vodDialog.addEventListener("keydown",event=>{
+    if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest("button,input,select")) return;
+    if (event.code==="Space" && ["playing","paused"].includes(state.state)) {
+      event.preventDefault();
+      api("pause");
+    }
+    if (state.seekable && state.duration && ["ArrowLeft","ArrowRight"].includes(event.key)) {
+      event.preventDefault();
+      const delta=event.key==="ArrowLeft"?-10000:10000;
+      api("seek",Math.max(0,Math.min(state.duration,state.position+delta)));
+    }
+  });
   find("[data-tv-fullscreen]").onclick=()=>api("fullscreen");
   find("[data-mute]").onclick=()=>{
     if (currentVolume) {rememberedVolume=currentVolume;setVolume(0);}
@@ -1406,9 +1637,7 @@
   seek.oninput=()=>{changingTime=true;renderVod();};
   seek.onchange=()=>{changingTime=false;api("seek",Number(seek.value));};
   vodDialog.addEventListener("close",()=>{
-    vodDialog.classList.remove("vod-expanded");
-    find("[data-expand-vod]").textContent="Tela cheia";
-    find("[data-expand-vod]").setAttribute("aria-pressed","false");
+    if(vodDialog.classList.contains("vod-expanded")) setVodFullscreen(false);
     stopPlayback();
   });
   new ResizeObserver(updateVideo).observe(find(".vod-frame"));
@@ -1420,7 +1649,7 @@
     for (const [selector,subtitles] of [["[data-audio]",false],["[data-subtitles]",true]]) {
       const picker=find(selector);
       const values=await api("tracks",subtitles);
-      picker.replaceChildren(new Option("Selecionar faixa",""), ...values.map(([id,name])=>new Option(name,String(id))));
+      picker.replaceChildren(new Option(support()[24],""), ...values.map(([id,name])=>new Option(name,String(id))));
       picker.onchange=()=>{if(picker.value!=="")api("set_track",Number(picker.value),subtitles);};
     }
   };

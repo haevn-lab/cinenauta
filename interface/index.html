@@ -72,12 +72,13 @@
       <section class="shelf" aria-labelledby="cinenauta-shelf-title">
         <div class="catalog-options"><div class="catalog-tabs" aria-label="Exibição do catálogo">
           <button type="button" data-catalog-tab="all" aria-pressed="true">Catálogo</button>
-          <button type="button" data-catalog-tab="favorites" aria-pressed="false">Favoritos</button>
+          <button type="button" data-catalog-tab="favorites" aria-pressed="false" hidden><span>Favoritos</span><span class="catalog-count" data-favorites-count></span></button>
           <button type="button" data-catalog-tab="recent" aria-pressed="false">Assistidos recentemente</button>
           <button type="button" data-catalog-tab="watched" aria-pressed="false">Assistidos</button>
+          <button type="button" data-catalog-tab="queue" aria-pressed="false"><span>Fila</span><span class="catalog-count" data-queue-count hidden></span></button>
         </div><details class="catalog-size"><summary>Tamanho da grade</summary><div class="catalog-size-options"><select data-grid-size aria-label="Tamanho da grade" size="3"><option value="4">Grandes · 4 por linha</option><option value="5">Médias · 5 por linha</option><option value="6">Compactas · 6 por linha</option></select></div></details></div>
         <h2 id="cinenauta-shelf-title" hidden>Catálogo</h2>
-        <div class="catalog-scroll"><p class="meta" data-catalog-status role="status"></p><div class="cards"></div><p class="empty" data-no-titles hidden>Nenhum título encontrado.</p></div>
+        <div class="catalog-scroll"><p class="meta" data-catalog-status role="status"></p><div class="cards"></div><ol class="catalog-queue" data-queue-items hidden></ol><p class="empty" data-no-titles hidden>Nenhum título encontrado.</p></div>
       </section>
       <article class="movie-detail" aria-labelledby="cinenauta-film-title" hidden>
         <button type="button" class="secondary detail-back" data-film-back>Voltar ao catálogo</button>
@@ -90,6 +91,7 @@
               <button type="button" class="primary" data-film-play><i data-lucide="play" aria-hidden="true"></i><span></span></button>
               <button type="button" class="secondary" data-film-favorite aria-pressed="false"><i data-lucide="star" aria-hidden="true"></i><span></span></button>
               <button type="button" class="secondary" data-film-watched aria-pressed="false">Marcar como assistido</button>
+              <button type="button" class="secondary" data-film-queue aria-pressed="false">Adicionar à fila</button>
             </div>
           </div>
         </div>
@@ -195,6 +197,12 @@
           <h3>Idioma e créditos</h3>
           <label class="setting-row">Idioma dos menus <select data-ui-language><option value="pt-BR">Português (Brasil)</option><option value="en-US">English</option><option value="es-ES">Español</option></select></label>
           <label class="setting-row">Idioma da sinopse <select data-synopsis-language><option value="pt-BR">Português (Brasil)</option><option value="pt-PT">Português (Portugal)</option><option value="en-US">English</option><option value="es-ES">Español</option><option value="fr-FR">Français</option><option value="de-DE">Deutsch</option><option value="it-IT">Italiano</option></select></label>
+          <form class="metadata-settings" data-metadata-form>
+            <label for="cinenauta-tmdb-token">Token de leitura do TMDB</label>
+            <input id="cinenauta-tmdb-token" type="password" name="token" autocomplete="off" spellcheck="false" maxlength="2048">
+            <div class="desktop-settings-actions"><button type="submit" class="secondary">Salvar token</button><button type="button" class="secondary" data-clear-tmdb>Remover token salvo</button></div>
+            <p class="meta" data-metadata-status role="status"></p>
+          </form>
           <button type="button" class="secondary" data-credits>Créditos</button>
         </section>
       </div>

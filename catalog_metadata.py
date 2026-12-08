@@ -63,8 +63,8 @@ def actor_credits(query, language, token):
     return data.get("cast") or []
 
 
-def trending_titles(namespace, language):
-    token = os.environ.get("CINENAUTA_TMDB_TOKEN")
+def trending_titles(namespace, language, token=None):
+    token = token or os.environ.get("CINENAUTA_TMDB_TOKEN")
     if not token:
         return []
     try:
@@ -103,7 +103,7 @@ def poster_accent(url):
     return "#{:02x}{:02x}{:02x}".format(*(round(channel * .52) for channel in rgb))
 
 
-def metadata(title, section, info, language=None):
+def metadata(title, section, info, language=None, token=None):
     if not isinstance(info, dict):
         info = {}
     summary = str(info.get("plot") or info.get("description") or "").strip()
@@ -117,7 +117,7 @@ def metadata(title, section, info, language=None):
     backdrop = info.get("backdrop_path") or title.backdrop
     if isinstance(backdrop, list):
         backdrop = next((path for path in backdrop if isinstance(path, str) and path), "")
-    token = os.environ.get("CINENAUTA_TMDB_TOKEN")
+    token = token or os.environ.get("CINENAUTA_TMDB_TOKEN")
     language = language or os.environ.get("CINENAUTA_LANGUAGE", "pt-BR")
     report = ""
     if token:

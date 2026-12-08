@@ -7,12 +7,25 @@
   const search = find("input[type=search]");
   const searchField = find(".search");
   const uiLanguage = find("[data-ui-language]");
+  const sessionPreferences = new Map();
+  const preferences = {
+    getItem(key) {
+      if (sessionPreferences.has(key)) return sessionPreferences.get(key);
+      try { return window.localStorage.getItem(key); }
+      catch { return null; }
+    },
+    setItem(key, value) {
+      sessionPreferences.set(key,value);
+      try { window.localStorage.setItem(key,value); }
+      catch { /* Keep the preference for this session. */ }
+    }
+  };
   const uiText = {
     "pt-BR":["Início","TV","Filmes","Séries","Astroteca","Configurações","Categorias","Catálogo","Favoritos","Assistidos recentemente","Assistidos","Buscar título ou ator","Buscar canais"],
     "en-US":["Home","TV","Movies","Series","Astro Library","Settings","Categories","Library","Favorites","Recently watched","Watched","Search title or actor","Search channels"],
     "es-ES":["Inicio","TV","Películas","Series","Astroteca","Ajustes","Categorías","Catálogo","Favoritos","Vistos recientemente","Vistos","Buscar título o actor","Buscar canales"]
   };
-  uiLanguage.value = localStorage.getItem("uiLanguage") || "pt-BR";
+  uiLanguage.value = preferences.getItem("uiLanguage") || "pt-BR";
   const labels = () => uiText[uiLanguage.value] || uiText["pt-BR"];
   const libraryText = {
     "pt-BR": {all:"Todas",queue:"Fila",queued:"Na fila",add:"Adicionar à fila",remove:"Remover da fila",up:"Subir",down:"Descer",
@@ -93,7 +106,7 @@
   let state = {};
   const defaultVolume = find("[data-default-volume]");
   const liveFormat = find("[data-live-format]");
-  let currentVolume = Number(localStorage.getItem("initialVolume") ?? 75);
+  let currentVolume = Number(preferences.getItem("initialVolume") ?? 75);
   let rememberedVolume = currentVolume;
   let changingTime = false;
   let highlights = [];
@@ -1320,7 +1333,7 @@
   }
 
   function loadHomePreferences() {
-    try { homePreferences=JSON.parse(localStorage.getItem("home:" + homeProfile) || "{}") || {}; }
+    try { homePreferences=JSON.parse(preferences.getItem("home:" + homeProfile) || "{}") || {}; }
     catch { homePreferences={}; }
     if (homePreferences.recent === undefined && homePreferences.movies === false && homePreferences.series === false) {
       homePreferences.recent = false;
@@ -1329,7 +1342,7 @@
   }
 
   function saveHomePreferences() {
-    localStorage.setItem("home:" + homeProfile,JSON.stringify(homePreferences));
+    preferences.setItem("home:" + homeProfile,JSON.stringify(homePreferences));
     render();
     refreshHomeGuide();
   }
@@ -1434,21 +1447,21 @@
     }
   }
   uiLanguage.onchange=()=>{
-    localStorage.setItem("uiLanguage",uiLanguage.value);
+    preferences.setItem("uiLanguage",uiLanguage.value);
     applyMenuLanguage();
     render();
   };
   catalogScroll.addEventListener("scroll",()=>{
     if (catalogScroll.scrollHeight - catalogScroll.scrollTop - catalogScroll.clientHeight < 480) appendCatalogCards();
   },{passive:true});
-  autoWatched.checked=localStorage.getItem("autoWatched")!=="off";
-  hideWatched.checked=localStorage.getItem("hideWatched")==="on";
+  autoWatched.checked=preferences.getItem("autoWatched")!=="off";
+  hideWatched.checked=preferences.getItem("hideWatched")==="on";
   autoWatched.onchange=()=>{
-    localStorage.setItem("autoWatched",autoWatched.checked?"on":"off");
+    preferences.setItem("autoWatched",autoWatched.checked?"on":"off");
     api("set_auto_watched",autoWatched.checked);
   };
   hideWatched.onchange=()=>{
-    localStorage.setItem("hideWatched",hideWatched.checked?"on":"off");
+    preferences.setItem("hideWatched",hideWatched.checked?"on":"off");
     render();
   };
   category.onchange=()=>{catalogCategory=category.value;offset=0;render();};
@@ -1506,22 +1519,22 @@
     if (!hero.hasPointerCapture(event.pointerId)) endHighlightDrag(event);
   });
   hero.addEventListener("dragstart", event => event.preventDefault());
-  lightModeSetting.checked = localStorage.getItem("lightMode") === "on";
-  motionSetting.checked = localStorage.getItem("motion") !== "off";
-  rotationSetting.checked = localStorage.getItem("automaticHighlights") !== "off";
+  lightModeSetting.checked = preferences.getItem("lightMode") === "on";
+  motionSetting.checked = preferences.getItem("motion") !== "off";
+  rotationSetting.checked = preferences.getItem("automaticHighlights") !== "off";
   for (const [setting, key] of [[lightModeSetting, "lightMode"], [motionSetting, "motion"],
     [rotationSetting, "automaticHighlights"]]) {
     setting.onchange = () => {
-      localStorage.setItem(key, setting.checked ? "on" : "off");
+      preferences.setItem(key, setting.checked ? "on" : "off");
       applyMotionSettings();
     };
   }
   reduceMotion.addEventListener("change", applyMotionSettings);
   const synopsisLanguage=find("[data-synopsis-language]");
-  const savedSynopsis = localStorage.getItem("synopsisLanguage");
+  const savedSynopsis = preferences.getItem("synopsisLanguage");
   synopsisLanguage.value = {pt:"pt-BR",en:"en-US"}[savedSynopsis] || savedSynopsis || "pt-BR";
   synopsisLanguage.onchange=async()=>{
-    localStorage.setItem("synopsisLanguage",synopsisLanguage.value);
+    preferences.setItem("synopsisLanguage",synopsisLanguage.value);
     await api("set_language",synopsisLanguage.value);
     highlightMetadata.clear();
     highlightAccents.clear();
@@ -1582,12 +1595,12 @@
   find("[data-default-volume-value]").textContent=currentVolume+"%";
   defaultVolume.oninput=()=>{find("[data-default-volume-value]").textContent=defaultVolume.value+"%";};
   defaultVolume.onchange=()=>{
-    localStorage.setItem("initialVolume",defaultVolume.value);
+    preferences.setItem("initialVolume",defaultVolume.value);
     setVolume(defaultVolume.value);
   };
-  liveFormat.value=localStorage.getItem("liveFormat") || "auto";
+  liveFormat.value=preferences.getItem("liveFormat") || "auto";
   liveFormat.onchange=()=>{
-    localStorage.setItem("liveFormat",liveFormat.value);
+    preferences.setItem("liveFormat",liveFormat.value);
     api("set_live_format",liveFormat.value);
   };
   find("[data-source]").onclick=openSource;
@@ -1722,17 +1735,25 @@
   render();
   renderHighlight();
   applyMotionSettings();
+  const startButton = find("[data-feature]");
+  startButton.hidden = false;
+  startButton.disabled = false;
+  root.dataset.ready = "true";
   async function start() {
-    pollPlayback();
-    setVolume(currentVolume);
-    await api("set_auto_watched",autoWatched.checked);
-    await api("set_live_format",liveFormat.value);
-    if (savedSynopsis) {
-      await api("set_language",synopsisLanguage.value);
+    try {
+      pollPlayback();
+      setVolume(currentVolume);
+      await api("set_auto_watched",autoWatched.checked);
+      await api("set_live_format",liveFormat.value);
+      if (savedSynopsis) {
+        await api("set_language",synopsisLanguage.value);
+      }
+      const result=await api("restore");
+      if (result.connected) await connect(result);
+      else if (result.error) message("Fonte salva",result.error);
+    } catch {
+      message("Fonte salva","Não foi possível restaurar a fonte. Tente abri-la em Configurações → Fontes.");
     }
-    const result=await api("restore");
-    if (result.connected) await connect(result);
-    else if (result.error) message("Conexão Xtream",result.error);
   }
   if (window.pywebview?.api) start();
   else window.addEventListener("pywebviewready",start,{once:true});

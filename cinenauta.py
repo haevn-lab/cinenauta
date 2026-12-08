@@ -948,6 +948,32 @@ class Desktop:
         window.events.before_show += self._attach_panel
         window.events.closing += self._close
 
+    def _recover_interface(self):
+        # The native window can load even when WebView2 fails to run app.js.
+        self.window.run_js("""
+            (() => {
+                const root = document.querySelector("#cinenauta-windows");
+                if (!root || root.dataset.ready === "true") return;
+                const url = new URL(location.href);
+                if (!url.searchParams.has("startup-retry")) {
+                    url.searchParams.set("startup-retry", Date.now());
+                    location.replace(url.href);
+                    return;
+                }
+                root.querySelector("#cinenauta-hero-title").textContent = "Falha ao carregar a interface";
+                root.querySelector("[data-highlight-summary]").textContent =
+                    "Tente carregar a interface novamente.";
+                const retry = root.querySelector("[data-feature]");
+                retry.textContent = "Tentar novamente";
+                retry.disabled = false;
+                retry.hidden = false;
+                retry.onclick = () => {
+                    url.searchParams.delete("startup-retry");
+                    location.replace(url.href);
+                };
+            })();
+        """)
+
     def _close(self):
         if self.finalized:
             return True
@@ -976,6 +1002,7 @@ def main():
                                    width=1200, height=790, min_size=(720, 490),
                                    background_color="#090F24")
     desktop._bind(window)
+    window.events.loaded += desktop._recover_interface
     storage = Path(os.environ["LOCALAPPDATA"]) / "Player IPTV" / "webview"
     webview.start(gui="edgechromium", private_mode=False, storage_path=str(storage))
 

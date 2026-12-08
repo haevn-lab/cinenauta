@@ -6,12 +6,11 @@
   const pages = all("[data-page]");
   const search = find("input[type=search]");
   const searchField = find(".search");
-  const gridSize = find("[data-grid-size]");
   const uiLanguage = find("[data-ui-language]");
   const uiText = {
-    "pt-BR":["Início","TV","Filmes","Séries","Astroteca","Configurações","Categorias","Catálogo","Favoritos","Assistidos recentemente","Assistidos","Tamanho da grade","Buscar título ou ator","Buscar canais"],
-    "en-US":["Home","TV","Movies","Series","Astro Library","Settings","Categories","Library","Favorites","Recently watched","Watched","Grid size","Search title or actor","Search channels"],
-    "es-ES":["Inicio","TV","Películas","Series","Astroteca","Ajustes","Categorías","Catálogo","Favoritos","Vistos recientemente","Vistos","Tamaño de cuadrícula","Buscar título o actor","Buscar canales"]
+    "pt-BR":["Início","TV","Filmes","Séries","Astroteca","Configurações","Categorias","Catálogo","Favoritos","Assistidos recentemente","Assistidos","Buscar título ou ator","Buscar canais"],
+    "en-US":["Home","TV","Movies","Series","Astro Library","Settings","Categories","Library","Favorites","Recently watched","Watched","Search title or actor","Search channels"],
+    "es-ES":["Inicio","TV","Películas","Series","Astroteca","Ajustes","Categorías","Catálogo","Favoritos","Vistos recientemente","Vistos","Buscar título o actor","Buscar canales"]
   };
   uiLanguage.value = localStorage.getItem("uiLanguage") || "pt-BR";
   const labels = () => uiText[uiLanguage.value] || uiText["pt-BR"];
@@ -42,7 +41,6 @@
   const catalogScroll = find(".catalog-scroll");
   const autoWatched = find("[data-auto-watched]");
   const hideWatched = find("[data-hide-watched]");
-  const sizes = {Filmes: Number(localStorage.getItem("grid:Filmes")) || 5, "Séries": Number(localStorage.getItem("grid:Séries")) || 5};
   let castWait;
   let castResult;
   let visibleCatalogItems = [];
@@ -663,17 +661,15 @@
     const astro = currentPage === "Astroteca";
     const catalog = catalogNames.includes(currentPage);
     const toolbar = find(".toolbar");
-    const toolbarParent = catalog ? find(".catalog-content") : find(".main");
-    const searchParent = live ? find(".tuner") : toolbar;
-    if (toolbar.parentElement !== toolbarParent) toolbarParent.prepend(toolbar);
+    const searchParent = live ? find(".tuner") : catalog ? find(".catalog-options") : toolbar;
     if (searchField.parentElement !== searchParent) searchParent.firstElementChild.after(searchField);
     find(".shell").classList.toggle("is-home",home);
     find(".shell").classList.toggle("is-tv",live);
     find(".shell").classList.toggle("is-catalog",catalog);
-    toolbar.hidden = home || live || Boolean(detail);
+    toolbar.hidden = home || live || catalog;
     searchField.hidden = home || astro;
     find("[data-heading]").textContent = labels()[["Início","TV ao vivo","Filmes","Séries","Astroteca"].indexOf(currentPage)] || currentPage;
-    search.placeholder = labels()[live ? 13 : 12];
+    search.placeholder = labels()[live ? 12 : 11];
     search.setAttribute("aria-label", search.placeholder);
     find("[data-home]").hidden = !home;
     find(".live-layout").hidden = !live;
@@ -851,7 +847,6 @@
     const empty = find("[data-no-titles]");
     const queueOpen = catalogTab === "queue";
     const queueItems = find("[data-queue-items]");
-    find(".catalog-size").hidden = queueOpen;
     cards.hidden = queueOpen;
     queueItems.hidden = !queueOpen;
     if (queueOpen) {
@@ -873,8 +868,6 @@
       (query || catalogTab!=="watched" || item.watched) &&
       (!hideWatched.checked || catalogTab!=="all" || !item.watched || item.newEpisodes));
     if (catalogTab==="recent") filtered.sort((a,b)=>b.last-a.last);
-    gridSize.value = sizes[currentPage];
-    cards.style.setProperty("--catalog-columns",sizes[currentPage]);
     cards.replaceChildren();
     empty.hidden = filtered.length !== 0;
     empty.textContent = !connected || inflight.has(currentPage) || errors.has(currentPage) ? emptyMessage("títulos") : copy.notFound;
@@ -1000,8 +993,10 @@
     const fromQueue = catalogTab === "queue";
     if (item.section !== currentPage) await navigate(item.section);
     if (fromQueue) catalogTab = "queue";
-    const request = {item};
+    const request = {item, episodeArtwork: new Map()};
     detail = request;
+    find(".movie-detail").scrollTop = 0;
+    episodeRail.scrollLeft = 0;
     render();
     const result = await api("details",item.section,item.id);
     if (detail !== request) return;
@@ -1028,12 +1023,11 @@
     for (const [name,photo] of (data?.cast || [])) {
       const person = element("button","person");
       person.type = "button";
-      if (photo) {
-        const portrait = element("div","portrait");
-        portrait.append(image(photo));
-        person.append(portrait);
-      }
-      person.append(element("span","",name));
+      const initials = name.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join("");
+      const portrait = element("span","portrait",initials);
+      portrait.setAttribute("aria-hidden","true");
+      if (photo) portrait.append(image(photo));
+      person.append(portrait,element("span","person-name",name));
       person.onclick = () => {
         detail=null;
         catalogTab="all";
@@ -1070,24 +1064,7 @@
     play.disabled = !data || Boolean(data.error) || item.section==="Séries" && episodes.length===0;
     play.querySelector("span").textContent = resume ? copy.resume + " " + timecode(resume) : next ? copy.episode : copy.watch;
     play.onclick = () => playTitle(item,next,idLabel(item,next));
-    const series = find("[data-episodes-section]");
-    series.hidden = item.section!=="Séries" || episodes.length===0;
-    const list = find(".episodes");
-    list.replaceChildren();
-    let season = "";
-    for (const episode of episodes) {
-      if (episode.season !== season) {
-        season = episode.season;
-        list.append(element("h3","",season));
-      }
-      const row = element("button","episode",episode.name);
-      row.type = "button";
-      row.append(element("span","meta",episode.resume ? copy.resume + " " + timecode(episode.resume) :
-        episode.watched ? copy.watched : episode.duration ? timecode(episode.duration) : ""));
-      if (episode.duration && episode.watched) row.append(progress(episode.watched/episode.duration));
-      row.onclick = () => playTitle(item,episode,idLabel(item,episode));
-      list.append(row);
-    }
+    renderEpisodes(episodes,next);
     const track = find("[data-film-progress]");
     track.replaceChildren();
     if (episodes.length) {
@@ -1098,6 +1075,90 @@
       track.append(element("span","",Math.min(100,Math.round(fraction*100))+"% da série assistida"),progress(fraction));
     } else if (data?.duration && item.progress) {
       track.append(element("span","",resume ? "Você parou em "+timecode(resume) : "Assistido"),progress(item.progress));
+    }
+  }
+
+  const episodeRail = find("#episode-rail");
+  const seasonPicker = find("[data-season]");
+  const episodeArrows = all("[data-episode-scroll]");
+  const seasonLabels = {
+    "pt-BR": ["Temporada","Episódios anteriores","Próximos episódios"],
+    "en-US": ["Season","Previous episodes","Next episodes"],
+    "es-ES": ["Temporada","Episodios anteriores","Próximos episodios"]
+  };
+
+  function updateEpisodeArrows() {
+    episodeArrows[0].disabled = episodeRail.scrollLeft < 1;
+    episodeArrows[1].disabled = episodeRail.scrollLeft + episodeRail.clientWidth >= episodeRail.scrollWidth - 1;
+  }
+
+  episodeRail.addEventListener("scroll",updateEpisodeArrows,{passive:true});
+  new ResizeObserver(updateEpisodeArrows).observe(episodeRail);
+  for (const arrow of episodeArrows) {
+    arrow.onclick = () => episodeRail.scrollBy({
+      left: Number(arrow.dataset.episodeScroll) * episodeRail.clientWidth,
+      behavior: lightModeSetting.checked || reduceMotion.matches ? "instant" : "smooth"
+    });
+  }
+  seasonPicker.onchange = () => {
+    detail.season = Number(seasonPicker.value);
+    episodeRail.scrollLeft = 0;
+    renderEpisodes(detail.data.episodes);
+  };
+
+  function renderEpisodes(episodes,next) {
+    const section = find("[data-episodes-section]");
+    section.hidden = !episodes.length;
+    if (section.hidden) return;
+    const request = detail;
+    const labels = seasonLabels[uiLanguage.value] || seasonLabels["pt-BR"];
+    const seasons = new Set(episodes.map(episode=>episode.seasonNumber));
+    if (!seasons.has(request.season)) {
+      request.season = (episodes.find(episode=>episode.new) || next || episodes[0]).seasonNumber;
+    }
+    const season = request.season;
+    const selected = episodes.filter(episode=>episode.seasonNumber===season);
+    const copy = library();
+    const left = episodeRail.scrollLeft;
+    seasonPicker.setAttribute("aria-label",labels[0]);
+    episodeArrows.forEach((button,index)=>button.setAttribute("aria-label",labels[index+1]));
+    const options = [...seasons].map(number=>new Option(labels[0] + " " + number, number));
+    seasonPicker.replaceChildren(...options);
+    seasonPicker.value = season;
+    const artwork = request.episodeArtwork.get(season);
+    episodeRail.replaceChildren();
+    for (const episode of selected) {
+      const row = element("button","episode");
+      row.type = "button";
+      const preview = element("span","episode-preview");
+      const photo = episode.cover || artwork?.[episode.number];
+      if (photo) preview.append(image(photo));
+      const playIcon = element("span","episode-play");
+      playIcon.setAttribute("aria-hidden","true");
+      preview.append(playIcon);
+      if (episode.new) preview.append(element("span","catalog-new",copy.newEpisodes));
+      const label = element("span","episode-label");
+      label.append(element("strong","",episode.name),element("span","meta",
+        episode.resume ? copy.resume + " " + timecode(episode.resume) : episode.watched ? copy.watched :
+        episode.duration ? timecode(episode.duration) : ""));
+      if (episode.duration && episode.watched) label.append(progress(episode.watched/episode.duration));
+      row.append(preview,label);
+      row.onclick = () => playTitle(request.item,episode,idLabel(request.item,episode));
+      episodeRail.append(row);
+    }
+    episodeRail.scrollLeft = left;
+    updateEpisodeArrows();
+    if (request.data.episodeArtAvailable && !request.episodeArtwork.has(season) && selected.some(episode=>!episode.cover)) {
+      request.episodeArtwork.set(season,{});
+      api("episode_artwork",request.item.id,season).then(result=>{
+        request.episodeArtwork.set(season,result);
+        if (detail === request && request.season === season) {
+          selected.forEach((episode,index)=>{
+            const photo = result?.[episode.number];
+            if (!episode.cover && photo) episodeRail.children[index].firstElementChild.prepend(image(photo));
+          });
+        }
+      }).catch(()=>request.episodeArtwork.delete(season));
     }
   }
 
@@ -1339,11 +1400,6 @@
   for (const button of all("[data-channel-filter]")) button.onclick=()=>{channelTab=button.dataset.channelFilter;offset=0;render();};
   for (const button of all("[data-catalog-tab]")) button.onclick=()=>{catalogTab=button.dataset.catalogTab;search.value="";castResult=undefined;catalogScroll.scrollTop=0;render();};
   search.oninput=()=>{offset=0;if(catalogTab==="queue" && search.value)catalogTab="all";catalogScroll.scrollTop=0;queueCastSearch();render();};
-  gridSize.onchange=()=>{
-    sizes[currentPage]=Number(gridSize.value);
-    localStorage.setItem("grid:"+currentPage,gridSize.value);
-    renderCatalog();
-  };
   function applyMenuLanguage() {
     const strings=labels();
     all(".chrome nav button span").forEach((span,index)=>{span.textContent=strings[index];});
@@ -1355,8 +1411,6 @@
       const label = button.firstElementChild || button;
       label.textContent=tabs[button.dataset.catalogTab];
     });
-    find(".catalog-size summary").textContent=strings[11];
-    gridSize.setAttribute("aria-label",strings[11]);
     const phrases = support();
     const elements = [
       "[data-film-back]", "[data-episodes-section] h2", null, "[data-vod-toggle]", null,
@@ -1595,7 +1649,10 @@
       item.newEpisodes=false;
       const updated = (catalogs.get(item.section) || []).find(entry=>entry.id===item.id);
       if (updated) {updated.watched=result.watched;updated.newEpisodes=false;}
-      if (detail?.item===item) renderDetail();
+      if (detail?.item===item) {
+        for (const episode of detail.data?.episodes || []) episode.new = false;
+        renderDetail();
+      }
     }
   };
   find("[data-favorite]").onclick=()=>markFavorite(selected);

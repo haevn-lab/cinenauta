@@ -130,7 +130,9 @@ class M3U:
             self.episodes[series_id] = []
             self.synopses[series_id] = self.synopses[identifier]
         season, number = map(int, episode.groups()) if episode else (1, 1)
-        item = Title(name, f"Temporada {season}", identifier, "")
+        still = attrs.get("tvg-episode-image") or attrs.get("tvg-still") or ""
+        item = Title(name, f"Temporada {season}", identifier, "", cover=still,
+                     season_number=season, episode_number=number)
         self.episodes[series_id].append((season, number, item))
 
     def live_catalog(self):

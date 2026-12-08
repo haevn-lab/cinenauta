@@ -9,7 +9,7 @@ Protótipo com reprodução integrada, arquivos locais, links HTTP(S) e catálog
 1. Instale Python 3.10 ou mais recente, 64 bits, com Tkinter.
 2. Instale o [VLC 3 para Windows de 64 bits](https://www.videolan.org/vlc/download-windows.html). O app usa a biblioteca do VLC dentro da própria janela. Para uma cópia portátil, aponte a variável `IPTV_VLC_DIR` para a pasta que contém `libvlc.dll` e `plugins`.
 3. Na pasta do projeto, execute `python -m pip install -r requirements.txt` para instalar o host WebView e o suporte às capas. Esta etapa é dispensada quando as dependências já estão em `runtime/python`. A janela usa o Microsoft Edge WebView2.
-4. Abra `Abrir IPTV.cmd` ou execute `python cinenauta.py`. A interface abre no Início da Cinenauta.
+4. Para gerar o executável do Windows, rode `powershell -NoProfile -ExecutionPolicy Bypass -File .\build-launcher.ps1` na pasta do projeto. Abra `Cinenauta.exe` na mesma pasta. Também é possível usar `Abrir IPTV.cmd` ou, durante o desenvolvimento, `python cinenauta.py`.
 
 ## Adicionar fontes
 
@@ -20,7 +20,7 @@ Protótipo com reprodução integrada, arquivos locais, links HTTP(S) e catálog
 
 O protocolo envia os dados ao servidor escolhido. Use HTTPS quando o provedor oferecer.
 
-Alterne entre **TV**, **Filmes** e **Séries** na barra superior. Filmes e séries têm rolagem independente da lista de categorias e um seletor **Tamanho da grade** com 4, 5 ou 6 capas por linha. A busca consulta títulos e o elenco disponível. Configure o TMDB para cruzar filmografias com os títulos da sua lista. Os filtros incluem **Favoritos**, **Assistidos recentemente** e **Assistidos**.
+Alterne entre **TV**, **Filmes** e **Séries** na barra superior. Filmes e séries exibem seis capas por linha, com rolagem independente da lista de categorias. A busca por título ou ator compartilha a barra dos filtros. Em uma série, selecione a temporada e percorra os episódios na horizontal. Os cartões mostram imagens de episódios e retratos do elenco quando disponíveis.
 
 Use **Marcar como assistido** na página de detalhes. Em **Configurações → Reprodução**, escolha se o aplicativo deve marcar títulos ao fim da reprodução e ocultar títulos assistidos do catálogo. A bolinha verde identifica episódios novos nas séries acompanhadas. A minutagem e o histórico ficam em `%LOCALAPPDATA%\Player IPTV\catalog.sqlite3`.
 

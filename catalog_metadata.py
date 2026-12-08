@@ -107,11 +107,11 @@ def metadata(title, section, info, language=None, token=None):
     if not isinstance(info, dict):
         info = {}
     summary = str(info.get("plot") or info.get("description") or "").strip()
-    cast = info.get("cast") or info.get("actors") or ""
+    cast = info.get("actors") if isinstance(info.get("actors"), list) else info.get("cast") or info.get("actors") or title.cast
     if isinstance(cast, str):
         people = [(name.strip(), "") for name in cast.split(",") if name.strip()]
     else:
-        people = [(str(person["name"]), str(person.get("photo") or "")) for person in cast
+        people = [(str(person["name"]), str(person.get("photo") or person.get("image") or "")) for person in cast
                   if isinstance(person, dict) and person.get("name")] if isinstance(cast, list) else []
     cover = str(info.get("cover_big") or info.get("movie_image") or info.get("cover") or title.cover)
     backdrop = info.get("backdrop_path") or title.backdrop
@@ -120,19 +120,20 @@ def metadata(title, section, info, language=None, token=None):
     token = token or os.environ.get("CINENAUTA_TMDB_TOKEN")
     language = language or os.environ.get("CINENAUTA_LANGUAGE", "pt-BR")
     report = ""
+    matched_id = ""
     if token:
         namespace = "movie" if section == "Filmes" else "tv"
         tmdb_id = str(info.get("tmdb_id") or info.get("tmdb") or title.tmdb_id)
         try:
             if not (tmdb_id.isascii() and tmdb_id.isdecimal() and int(tmdb_id) > 0):
-                title_name = str(info.get("o_name") or info.get("name") or title.name).strip()
+                title_name = re.sub(r"\s*\[[^\]]+\]", "", str(info.get("o_name") or info.get("name") or title.name)).strip()
                 suffix = re.search(r"\s*\((\d{4})\)\s*$", title_name)
                 if suffix:
                     title_name = title_name[:suffix.start()].strip()
                 matches = tmdb_request(f"search/{namespace}", token, query=title_name, language=language).get("results", [])
                 keys = ("title", "original_title") if namespace == "movie" else ("name", "original_name")
                 exact = [match for match in matches if any(
-                    str(match.get(key,"")).strip().casefold() == title_name.casefold() for key in keys)]
+                    search_key(match.get(key,"")) == search_key(title_name) for key in keys)]
                 year = str(info.get("release_date") or info.get("releaseDate") or info.get("year")
                            or title.year or (suffix[1] if suffix else ""))[:4]
                 date_key = "release_date" if namespace == "movie" else "first_air_date"
@@ -146,12 +147,23 @@ def metadata(title, section, info, language=None, token=None):
                 backdrop = tmdb_image(detail.get("backdrop_path"), "w1280") or backdrop
                 credits = detail.get("credits", {}).get("cast", [])
                 if credits:
-                    people = [(person["name"], tmdb_image(person.get("profile_path"), "w185"))
+                    provider_photos = {search_key(name): photo for name, photo in people if photo}
+                    people = [(person["name"], tmdb_image(person.get("profile_path"), "w185")
+                               or provider_photos.get(search_key(person["name"]), ""))
                               for person in credits if person.get("name")]
                 report = "Este produto usa a API do TMDB, sem endosso ou certificação do TMDB."
+                matched_id = tmdb_id
         except (OSError, HTTPException, ValueError):
             pass
-    return summary, people[:8], cover, report, backdrop if isinstance(backdrop, str) else ""
+    return summary, people[:8], cover, report, backdrop if isinstance(backdrop, str) else "", matched_id
+
+
+@lru_cache(maxsize=64)
+def season_stills(tmdb_id, season, language, token):
+    data = tmdb_request(f"tv/{tmdb_id}/season/{season}", token, language=language)
+    return {item["episode_number"]: url for item in data.get("episodes", [])
+            if isinstance(item, dict) and isinstance(item.get("episode_number"), int)
+            and (url := tmdb_image(item.get("still_path"), "w300"))}
 
 
 def tmdb_image(path, size):

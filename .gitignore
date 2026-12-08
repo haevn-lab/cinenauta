@@ -4,6 +4,7 @@ __pycache__/
 build/
 dist/
 runtime/
+/Cinenauta.exe
 .env
 .env.*
 *.dpapi

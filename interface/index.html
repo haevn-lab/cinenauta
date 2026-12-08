@@ -76,7 +76,7 @@
           <button type="button" data-catalog-tab="recent" aria-pressed="false">Assistidos recentemente</button>
           <button type="button" data-catalog-tab="watched" aria-pressed="false">Assistidos</button>
           <button type="button" data-catalog-tab="queue" aria-pressed="false"><span>Fila</span><span class="catalog-count" data-queue-count hidden></span></button>
-        </div><details class="catalog-size"><summary>Tamanho da grade</summary><div class="catalog-size-options"><select data-grid-size aria-label="Tamanho da grade" size="3"><option value="4">Grandes · 4 por linha</option><option value="5">Médias · 5 por linha</option><option value="6">Compactas · 6 por linha</option></select></div></details></div>
+        </div></div>
         <h2 id="cinenauta-shelf-title" hidden>Catálogo</h2>
         <div class="catalog-scroll"><p class="meta" data-catalog-status role="status"></p><div class="cards"></div><ol class="catalog-queue" data-queue-items hidden></ol><p class="empty" data-no-titles hidden>Nenhum título encontrado.</p></div>
       </section>
@@ -95,7 +95,17 @@
             </div>
           </div>
         </div>
-        <section class="detail-section" data-episodes-section hidden><h2>Episódios</h2><div class="episodes"></div></section>
+        <section class="detail-section" data-episodes-section hidden>
+          <header class="episodes-heading">
+            <h2 id="episodes-title">Episódios</h2>
+            <select data-season aria-label="Temporada"></select>
+            <div class="episode-navigation">
+              <button type="button" class="secondary" data-episode-scroll="-1" aria-controls="episode-rail" aria-label="Episódios anteriores"><i data-lucide="chevron-left" aria-hidden="true"></i></button>
+              <button type="button" class="secondary" data-episode-scroll="1" aria-controls="episode-rail" aria-label="Próximos episódios"><i data-lucide="chevron-right" aria-hidden="true"></i></button>
+            </div>
+          </header>
+          <div id="episode-rail" class="episodes" role="region" aria-labelledby="episodes-title"></div>
+        </section>
         <section class="detail-section"><h2>Elenco</h2><div class="people"></div></section>
       </article>
     </div>

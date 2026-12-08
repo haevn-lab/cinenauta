@@ -1,8 +1,10 @@
 """Windows host for the approved Cinenauta interface."""
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 from datetime import datetime
 from http.client import HTTPException
+import json
 import os
 from pathlib import Path
 import re
@@ -20,7 +22,7 @@ if (ROOT / "runtime" / "python").is_dir():
 
 import webview
 
-from catalog_metadata import actor_credits, metadata, poster_accent, search_key, trending_titles
+from catalog_metadata import actor_credits, metadata, poster_accent, search_key, season_stills, trending_titles
 from m3u import M3U
 from player import MediaOpenError, Player, State
 from testar_xtream import probe_channel
@@ -380,8 +382,14 @@ class Desktop:
                 try:
                     episodes = client.title_details("Séries", title)[1]
                     old = baselines[title.stream_id][0]
+                    episode_ids = {episode.stream_id for episode in episodes}
                     self.history.record_series_updates(account, title.stream_id, old, title.added,
-                                                       (episode.stream_id for episode in episodes))
+                                                       episode_ids)
+                    key = ("Séries", title.stream_id)
+                    with self.lock:
+                        cached = self.details_cache.get(key) if self.client is client else None
+                        if cached and {episode.stream_id for episode in cached[1]} != episode_ids:
+                            self.details_cache.pop(key)
                 except (sqlite3.Error, *NETWORK_ERRORS):
                     pass
 
@@ -459,13 +467,18 @@ class Desktop:
             favorites, progress = self._history(account, section)
         except (KeyError, *NETWORK_ERRORS) as error:
             return {"error": error_message(error)}
-        summary, cast, cover, credits, backdrop = detail
+        summary, cast, cover, credits, backdrop, tmdb_id = detail
         watched = progress.get(identifier, {})
         movie = watched.get(identifier)
+        baseline = self.history.series_baselines(account).get(identifier) if episodes and self.history and account else None
+        known_episodes = set(json.loads(baseline[0])) if baseline and baseline[2] else None
         rows = []
         for episode in episodes:
             position = watched.get(episode.stream_id)
-            rows.append({"id": episode.stream_id, "name": episode.name, "season": episode.category,
+            rows.append({"id": episode.stream_id, "name": episode.name,
+                         "seasonNumber": episode.season_number, "number": episode.episode_number,
+                         "cover": image_url(episode.cover),
+                         "new": known_episodes is not None and episode.stream_id not in known_episodes and not position,
                          "resume": position.resume if position else 0,
                          "duration": (position.length if position else 0) or episode.duration,
                          "watched": position.time if position else 0,
@@ -474,7 +487,24 @@ class Desktop:
                 "cover": image_url(cover), "backdrop": image_url(backdrop),
                 "cast": [[name, image_url(photo)] for name, photo in cast],
                 "favorite": identifier in favorites, "resume": movie.resume if movie else 0,
-                "duration": movie.length if movie else 0, "episodes": rows, "credits": credits}
+                "duration": movie.length if movie else 0, "episodes": rows, "credits": credits,
+                "episodeArtAvailable": bool(tmdb_id and episodes)}
+
+    def episode_artwork(self, identifier, season):
+        if not isinstance(identifier, str) or type(season) is not int or not 0 <= season <= 9999:
+            return {}
+        with self.lock:
+            cached = self.details_cache.get(("Séries", identifier))
+            token = self.tmdb_token or os.environ.get("CINENAUTA_TMDB_TOKEN")
+            language = self.language
+        if not token or not cached or not cached[0][5]:
+            return {}
+        if not any(episode.season_number == season for episode in cached[1]):
+            return {}
+        try:
+            return season_stills(cached[0][5], season, language, token)
+        except NETWORK_ERRORS:
+            return {}
 
     def highlight_accent(self, section, identifier):
         with self.lock:
@@ -865,14 +895,44 @@ class Desktop:
         self.window.native.BeginInvoke(Action(move))
 
     def _attach_panel(self):
-        from System.Drawing import Color
+        from System.Drawing import Color, Icon
         from System.Windows.Forms import Panel
+        native = self.window.native
+        self.window_icon = Icon(str(ROOT / "interface" / "cinenauta.ico"))
+        native.Icon = self.window_icon
+        self._suppress_alt_menu(native.Handle.ToInt64())
         panel = Panel()
         panel.BackColor = Color.Black
         panel.Visible = False
-        self.window.native.Controls.Add(panel)
+        native.Controls.Add(panel)
         self.panel = panel
         self.hwnd = panel.Handle.ToInt64()
+
+    def _suppress_alt_menu(self, handle):
+        # Bare Alt requests the caption menu. Alt+Space has a nonzero menu key.
+        subclass = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint,
+                                     ctypes.c_size_t, ctypes.c_ssize_t, ctypes.c_size_t, ctypes.c_size_t)
+        controls = ctypes.windll.comctl32
+        default = controls.DefSubclassProc
+        default.argtypes = (ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
+        default.restype = ctypes.c_ssize_t
+        install = controls.SetWindowSubclass
+        install.argtypes = (ctypes.c_void_p, subclass, ctypes.c_size_t, ctypes.c_size_t)
+        install.restype = ctypes.c_int
+        remove = controls.RemoveWindowSubclass
+        remove.argtypes = (ctypes.c_void_p, subclass, ctypes.c_size_t)
+        remove.restype = ctypes.c_int
+
+        @subclass
+        def intercept(hwnd, message, command, key, hook_id, _):
+            if message == 0x0112 and command & 0xFFF0 == 0xF100 and key == 0:
+                return 0
+            if message == 0x0082:  # WM_NCDESTROY
+                remove(hwnd, self._alt_subclass, hook_id)
+            return default(hwnd, message, command, key)
+
+        self._alt_subclass = intercept
+        install(handle, intercept, 1, 0)
 
     def _bind(self, window):
         self.window = window
@@ -882,7 +942,7 @@ class Desktop:
                       self.fullscreen, self.set_vod_fullscreen, self.place_video, self.highlight_accent, self.refresh_home_catalogs,
                       self.home_trending, self.mark_watched, self.set_auto_watched, self.search_cast,
                       self.refresh_series_updates, self.watch_queue, self.change_queue,
-                      self.metadata_settings, self.set_tmdb_token)
+                      self.metadata_settings, self.set_tmdb_token, self.episode_artwork)
         window.expose(self.sources, self.use_saved_source, self.add_playlist_url, self.add_playlist_file,
                       self.reload_source, self.forget_playlist, self.set_live_format)
         window.events.before_show += self._attach_panel
@@ -910,6 +970,7 @@ class Desktop:
 
 
 def main():
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Cinenauta.MediaPlayer.Windows")
     desktop = Desktop()
     window = webview.create_window("Cinenauta", url=str(ROOT / "interface" / "index.html"),
                                    width=1200, height=790, min_size=(720, 490),

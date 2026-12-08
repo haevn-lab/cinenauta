@@ -30,6 +30,8 @@ class Title:
     popularity: float = 0
     tmdb_id: str = ""
     cast: str = ""
+    season_number: int = 0
+    episode_number: int = 0
 
 
 def numeric_id(value):
@@ -166,9 +168,12 @@ class Xtream:
                 number = numeric_id(item.get("episode_num")) or str(len(episodes) + 1)
                 name = str(item.get("title") or f"Episódio {number}")
                 details = item.get("info")
-                seconds = numeric_id(details.get("duration_secs")) if isinstance(details, dict) else ""
+                details = details if isinstance(details, dict) else {}
+                seconds = numeric_id(details.get("duration_secs"))
+                cover = details.get("movie_image") or details.get("cover") or item.get("image") or ""
                 episode = Title(f"{number}. {name}", f"Temporada {season}", stream_id,
-                                media_extension(item), duration=int(seconds or 0) * 1000)
+                                media_extension(item), cover=str(cover), duration=int(seconds or 0) * 1000,
+                                season_number=int(season), episode_number=int(number))
                 episodes.append((int(season), int(number), episode))
         return info, [episode for _, _, episode in sorted(episodes, key=lambda item: item[:2])]
 

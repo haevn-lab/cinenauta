@@ -1,0 +1,34 @@
+name: Catálogo TMDB
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 8 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tmdb-catalog
+  cancel-in-progress: false
+
+jobs:
+  catalog:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gerar catálogo
+        env:
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+        run: python3 scripts/generate_tmdb_catalog.py dist/catalogo-tmdb.json
+      - name: Publicar catálogo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          if ! gh release view tmdb-catalog >/dev/null 2>&1; then
+            gh release create tmdb-catalog --target "$TARGET_SHA" --prerelease --latest=false --title "Catálogo TMDB" --notes "Snapshot de metadados consumido pelo Cinenauta."
+          fi
+          gh release upload tmdb-catalog dist/catalogo-tmdb.json --clobber
+

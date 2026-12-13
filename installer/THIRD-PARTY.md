@@ -1,0 +1,5 @@
+# Componentes do instalador
+
+- **CPython 3.14.11, Windows x64.** A distribuição incorporável vem do [Python.org](https://www.python.org/downloads/release/python-31411/). O texto da licença acompanha o runtime na pasta `runtime/python`. Os pacotes Python conservam seus próprios arquivos de licença e metadados na mesma pasta.
+- **VLC 3.0.24, Windows x64.** O instalador inclui a distribuição oficial do VideoLAN, sem modificar suas bibliotecas ou plugins, na pasta `runtime/vlc`. Os avisos e textos de licença seguem na mesma pasta. A release do Cinenauta disponibiliza o arquivo `vlc-3.0.24.tar.xz` com o código-fonte correspondente. O [diretório da versão no VideoLAN](https://download.videolan.org/videolan/vlc/3.0.24/) também oferece o código e os arquivos da distribuição.
+- **Microsoft Edge WebView2 Evergreen.** Quando necessário, o instalador executa o [bootstrapper oficial da Microsoft](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) para instalar o componente compartilhado do Windows. O Cinenauta não modifica ou desinstala o WebView2.

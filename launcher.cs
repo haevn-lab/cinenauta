@@ -18,6 +18,14 @@ internal static class Launcher
         }
 
         string arguments = "\"" + script + "\"";
+        string bundledPython = Path.Combine(folder, "runtime", "python", "pythonw.exe");
+        if (File.Exists(bundledPython))
+        {
+            if (!Start(bundledPython, arguments, folder))
+                ShowError("Não foi possível iniciar o Cinenauta. Execute o instalador novamente para reparar a instalação.");
+            return;
+        }
+
         string localPython = Path.Combine(folder, ".venv", "Scripts", "pythonw.exe");
         if ((File.Exists(localPython) && Start(localPython, arguments, folder))
             || Start("pythonw.exe", arguments, folder)

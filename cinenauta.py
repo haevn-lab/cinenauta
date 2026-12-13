@@ -33,7 +33,7 @@ from xtream import Xtream
 from xtream_profile import SOURCE_LABELS, SourceProfiles, XtreamProfile, source_client, source_record
 
 NETWORK_ERRORS = (OSError, ValueError, HTTPException)
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 RELEASES = "https://github.com/haevn-lab/cinenauta/releases"
 LATEST_RELEASE = "https://api.github.com/repos/haevn-lab/cinenauta/releases/latest"
 HOME_NETWORKS = ("globo", "sbt", "record", "band", "sportv", "cnn brasil", "hbo",
@@ -1496,4 +1496,3 @@ def open_desktop():
 
 if __name__ == "__main__":
     main()
-

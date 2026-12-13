@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - cinenauta.py
+      - build-release.ps1
+      - installer/**
       - .github/workflows/windows-release.yml
 
 permissions:
@@ -31,18 +33,26 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "publish=$(([string]($tag -notin $published)).ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-      - name: Gerar pacote Windows
+      - uses: actions/setup-python@v5
+        if: steps.version.outputs.publish == 'true'
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - name: Gerar instalador Windows
         if: steps.version.outputs.publish == 'true'
         shell: powershell
         run: .\build-release.ps1
-      - name: Publicar pacote
+      - name: Publicar instalador e código-fonte do VLC
         if: steps.version.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          $name = "Cinenauta-$env:RELEASE_TAG-Windows.zip"
-          Move-Item -LiteralPath dist/Cinenauta-Windows-preview.zip -Destination (Join-Path dist $name)
-          gh release create $env:RELEASE_TAG (Join-Path dist $name) --target $env:GITHUB_SHA --latest --title "Cinenauta $env:RELEASE_TAG" --generate-notes
+          $setup = "dist/Cinenauta-$env:RELEASE_TAG-Windows-Setup.exe"
+          $source = (Get-ChildItem -Path dist -File -Filter 'vlc-*.tar.xz').FullName
+          if (!(Test-Path -LiteralPath $setup) -or @($source).Count -ne 1) {
+            throw 'O instalador ou o código-fonte do VLC não foi encontrado.'
+          }
+          gh release create $env:RELEASE_TAG $setup $source --target $env:GITHUB_SHA --latest --title "Cinenauta $env:RELEASE_TAG" --generate-notes
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

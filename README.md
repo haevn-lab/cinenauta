@@ -19,10 +19,10 @@ Player gratuito e de código aberto para Windows. Reúna **TV ao vivo, filmes e 
 
 ## Instalação no Windows
 
-1. Instale o **Python 3.10 ou mais recente, de 64 bits**, o [VLC 3 de 64 bits](https://www.videolan.org/vlc/download-windows.html) e o [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) se ainda não estiver disponível.
-2. Baixe o ZIP para Windows da página [Releases](https://github.com/haevn-lab/cinenauta/releases) quando uma versão estiver publicada e extraia todos os arquivos para a mesma pasta.
-3. Na pasta extraída, execute `python -m pip install -r requirements.txt`.
-4. Abra **Cinenauta.exe**.
+1. Baixe o arquivo **Windows-Setup.exe** na [versão mais recente](https://github.com/haevn-lab/cinenauta/releases/latest).
+2. Execute o instalador e abra **Cinenauta** pelo menu Iniciar.
+
+O instalador inclui o Python e o motor de reprodução do VLC. Quando o Microsoft Edge WebView2 estiver ausente, o instalador baixa e configura o componente automaticamente. Só essa etapa pode precisar de internet.
 
 ![Primeiro acesso em três passos. Adicione uma fonte, explore o catálogo e salve na Minha lista.](assets/github-primeiro-acesso.png)
 
@@ -41,7 +41,7 @@ O Cinenauta é distribuído sem canais, assinaturas ou credenciais. Use fontes e
 
 O Cinenauta consulta o GitHub Releases em segundo plano e sinaliza novas versões estáveis no ícone de Configurações. Você também pode verificar em **Configurações → Sobre** e abrir a página da versão.
 
-Para atualizar, feche o app, extraia a nova versão em uma pasta e abra o novo **Cinenauta.exe**. As fontes, o histórico e as preferências ficam no perfil do Windows, fora da pasta do ZIP.
+Para atualizar, feche o app e execute o novo **Windows-Setup.exe**. O instalador atualiza os arquivos na mesma pasta. As fontes, o histórico e as preferências ficam no perfil do Windows, fora da pasta de instalação. Quem começou pelo ZIP também pode instalar e continuar usando os mesmos dados.
 
 ## Player e atalhos
 
@@ -58,9 +58,10 @@ As sinopses e o elenco podem vir da fonte escolhida. Quando há um catálogo est
 
 ## Desenvolvimento e distribuição
 
-- Para rodar a partir do código, instale os requisitos e execute `python cinenauta.py` ou abra `Abrir IPTV.cmd`.
-- Rode `powershell -ExecutionPolicy Bypass -File .\\build-release.ps1` para montar o ZIP em `dist`. O empacotamento usa uma lista explícita de arquivos públicos.
-- Eleve `VERSION` em `cinenauta.py` para lançar uma nova versão. Ao chegar à branch `main`, o GitHub Actions gera o ZIP e publica a release com a tag correspondente, como `v0.2.0`. O app compara a versão instalada com a versão da tag.
+- Para rodar a partir do código, use Python, LibVLC e WebView2. Instale os requisitos com `python -m pip install -r requirements.txt` e execute `python cinenauta.py`.
+- Com Python 3.14 x64, rode `powershell -ExecutionPolicy Bypass -File .\\build-release.ps1` para gerar o instalador em `dist`.
+- Eleve `VERSION` em `cinenauta.py` para lançar uma nova versão. Ao chegar à branch `main`, o GitHub Actions publica o instalador e o código-fonte correspondente do VLC. O app compara a versão instalada com a tag da release.
+- As informações sobre os componentes distribuídos estão em [THIRD-PARTY.md](installer/THIRD-PARTY.md).
 - Para gerar um catálogo estático autorizado, mantenha `TMDB_READ_TOKEN` como segredo do GitHub Actions e use o workflow **Catálogo TMDB**. O segredo fica no Actions.
 - Para apontar para uma cópia portátil do VLC, use `IPTV_VLC_DIR` com a pasta que contém `libvlc.dll` e `plugins`.
 

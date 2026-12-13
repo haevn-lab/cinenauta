@@ -4,7 +4,7 @@ from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-from xtream_profile import XtreamProfile
+from xtream_profile import SourceProfiles, XtreamProfile, source_client
 
 
 def probe_channel(client, channel, output):
@@ -27,7 +27,10 @@ def main():
     parser.add_argument("--canal", type=int, help="Posição do canal no catálogo original, começando em 1.")
     args = parser.parse_args()
     try:
-        client = XtreamProfile().load()
+        sources = SourceProfiles(XtreamProfile()).load()
+        xtream = [entry for entry in sources["entries"] if entry["kind"] == "xtream"]
+        record = next((entry for entry in xtream if entry["id"] == sources["active"]), xtream[0] if xtream else None)
+        client = source_client(record) if record else None
     except (OSError, ValueError):
         print("Perfil salvo indisponível para esta conta do Windows.")
         return 2

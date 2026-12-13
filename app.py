@@ -2,7 +2,6 @@
 import queue
 import sqlite3
 import time
-import os
 from pathlib import Path
 from http.client import HTTPException
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +11,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
-from catalog_metadata import metadata
+from catalog_metadata import metadata, tmdb_available
 from catalog_view import CatalogView
 from player import MediaOpenError, Player, State
 from testar_xtream import probe_channel
@@ -97,7 +96,7 @@ class App:
                 side="left", padx=(0, 4))
         self.connect_button = ttk.Button(self.header, textvariable=self.connection, command=self.connect)
         self.connect_button.pack(side="right")
-        if os.environ.get("CINENAUTA_TMDB_TOKEN"):
+        if tmdb_available():
             ttk.Button(self.header, text="Créditos", command=self.show_credits).pack(side="right", padx=4)
         ttk.Button(self.header, text="Abrir link", command=self.open_link).pack(side="right", padx=4)
         ttk.Button(self.header, text="Abrir arquivo", command=self.open_file).pack(side="right")

@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from m3u import M3U
+from watch_history import account_key
 from xtream import Xtream
 
 
@@ -87,3 +89,49 @@ class PlaylistProfile(XtreamProfile):
                 or not isinstance(record.get("location"), str)):
             raise ValueError("A lista M3U salva está inválida.")
         return record
+
+
+SOURCE_LABELS = {"xtream": "Xtream Codes", "m3u": "Lista M3U"}
+
+
+def source_client(record):
+    if record["kind"] == "m3u":
+        return M3U(record["mode"], record["location"])
+    return Xtream(record["server"], record["username"], record["password"])
+
+
+def source_record(client, name=""):
+    if isinstance(client, M3U):
+        kind = "m3u"
+        connection = {"mode": client.mode, "location": client.location}
+    else:
+        kind = "xtream"
+        connection = {"server": client.server, "username": client.username, "password": client.password}
+    return {"id": account_key(client), "kind": kind,
+            "name": name.strip()[:60] or SOURCE_LABELS[kind], **connection}
+
+
+class SourceProfiles(XtreamProfile):
+    def __init__(self, legacy):
+        super().__init__(legacy.path.with_name("sources.dpapi"))
+        self.legacy = legacy
+        self.legacy_playlist = PlaylistProfile(legacy.path.with_name("m3u.dpapi"))
+
+    def load(self):
+        stored = self.read()
+        if stored is not None:
+            if not isinstance(stored, dict) or not isinstance(stored.get("entries"), list):
+                raise ValueError("As fontes salvas estão inválidas.")
+            return stored
+        entries = []
+        active = None
+        client = self.legacy.load()
+        if client:
+            entries.append(source_record(client))
+            active = entries[-1]["id"]
+        playlist = self.legacy_playlist.load()
+        if playlist:
+            entries.append(source_record(M3U(playlist["mode"], playlist["location"])))
+            if playlist.get("active"):
+                active = entries[-1]["id"]
+        return {"active": active, "entries": entries}

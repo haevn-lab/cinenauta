@@ -1,0 +1,48 @@
+name: Publicar Cinenauta para Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - cinenauta.py
+      - .github/workflows/windows-release.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar versão
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Select-String -Path cinenauta.py -Pattern '^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$').Matches[0].Groups[1].Value
+          $tag = "v$version"
+          $published = (gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName | ConvertFrom-Json).tagName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "publish=$(([string]($tag -notin $published)).ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Gerar pacote Windows
+        if: steps.version.outputs.publish == 'true'
+        shell: powershell
+        run: .\build-release.ps1
+      - name: Publicar pacote
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $name = "Cinenauta-$env:RELEASE_TAG-Windows.zip"
+          Move-Item -LiteralPath dist/Cinenauta-Windows-preview.zip -Destination (Join-Path dist $name)
+          gh release create $env:RELEASE_TAG (Join-Path dist $name) --target $env:GITHUB_SHA --latest --title "Cinenauta $env:RELEASE_TAG" --generate-notes
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

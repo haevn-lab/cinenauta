@@ -1,4 +1,5 @@
 """Catalog client for Xtream Codes-compatible providers."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from dataclasses import dataclass
 from math import isfinite
@@ -47,6 +48,26 @@ def positive_number(value):
         return 0
 
 
+def episode_duration(details, item):
+    for source in (details, item):
+        seconds = positive_number(source.get("duration_secs"))
+        if not seconds:
+            value = str(source.get("duration") or "").strip()
+            parts = value.split(":")
+            if len(parts) in (2, 3) and all(numeric_id(part) for part in parts):
+                try:
+                    units = [int(part) for part in parts]
+                    if all(unit < 60 for unit in units[1:]):
+                        seconds = sum(unit * 60 ** power for power, unit in enumerate(reversed(units)))
+                except ValueError:
+                    continue
+            elif len(parts) == 1:
+                seconds = positive_number(value)
+        if seconds:
+            return round(seconds * 1000)
+    return 0
+
+
 def media_extension(item):
     value = str(item.get("container_extension") or "").lower().lstrip(".")
     return value if value.isascii() and value.isalnum() else "mp4"
@@ -79,7 +100,7 @@ class Xtream:
             raise ValueError("O catálogo excede o limite deste protótipo.")
         return json.loads(data)
 
-    def live_catalog(self):
+    def preferred_output(self):
         account = self.request()
         profile = account.get("user_info") if isinstance(account, dict) else None
         if not isinstance(profile, dict) or str(profile.get("auth")).lower() not in ("1", "true"):
@@ -87,9 +108,20 @@ class Xtream:
         if str(profile.get("status", "Active")).lower() != "active":
             raise ValueError("A conta está inativa no servidor.")
         formats = profile.get("allowed_output_formats")
-        output = "ts" if isinstance(formats, list) and "m3u8" not in formats and "ts" in formats else "m3u8"
-        names = self.categories("get_live_categories")
-        streams = self.request("get_live_streams")
+        return "ts" if isinstance(formats, list) and "m3u8" not in formats and "ts" in formats else "m3u8"
+
+    def live_catalog(self):
+        output = self.preferred_output()
+        return self.live_channels(), output
+
+    def catalog_data(self, category_action, list_action):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            categories = pool.submit(self.categories, category_action)
+            items = self.request(list_action)
+            return categories.result(), items
+
+    def live_channels(self):
+        names, streams = self.catalog_data("get_live_categories", "get_live_streams")
         if not isinstance(streams, list):
             raise ValueError("O servidor não retornou uma lista de canais.")
         channels = []
@@ -101,7 +133,7 @@ class Xtream:
                 category = names.get(str(item.get("category_id")), "Outros")
                 channels.append(Channel(str(item.get("name") or stream_id), category, stream_id,
                                         str(item.get("stream_icon") or "")))
-        return channels, output
+        return channels
 
     def categories(self, action):
         categories = self.request(action)
@@ -115,8 +147,7 @@ class Xtream:
             "Filmes": ("get_vod_categories", "get_vod_streams", "stream_id"),
             "Séries": ("get_series_categories", "get_series", "series_id"),
         }[section]
-        categories = self.categories(category_action)
-        items = self.request(list_action)
+        categories, items = self.catalog_data(category_action, list_action)
         if not isinstance(items, list):
             raise ValueError("O servidor não retornou um catálogo válido.")
         titles = []
@@ -169,10 +200,9 @@ class Xtream:
                 name = str(item.get("title") or f"Episódio {number}")
                 details = item.get("info")
                 details = details if isinstance(details, dict) else {}
-                seconds = numeric_id(details.get("duration_secs"))
                 cover = details.get("movie_image") or details.get("cover") or item.get("image") or ""
                 episode = Title(f"{number}. {name}", f"Temporada {season}", stream_id,
-                                media_extension(item), cover=str(cover), duration=int(seconds or 0) * 1000,
+                                media_extension(item), cover=str(cover), duration=episode_duration(details, item),
                                 season_number=int(season), episode_number=int(number))
                 episodes.append((int(season), int(number), episode))
         return info, [episode for _, _, episode in sorted(episodes, key=lambda item: item[:2])]

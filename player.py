@@ -24,6 +24,10 @@ class Track(c.Structure):
 Track._fields_ = [("id", c.c_int), ("name", c.c_char_p), ("next", c.POINTER(Track))]
 
 
+class Chapter(c.Structure):
+    _fields_ = [("offset", c.c_int64), ("duration", c.c_int64), ("name", c.c_char_p)]
+
+
 class Player:
     def __init__(self, hwnd):
         candidates = [os.environ.get("IPTV_VLC_DIR"), str(Path(__file__).parent / "runtime" / "vlc")]
@@ -45,7 +49,10 @@ class Player:
             raise RuntimeError("Instale o VLC 3 de 64 bits para reproduzir vídeos.")
         ptr, integer, string = c.c_void_p, c.c_int, c.c_char_p
         tracks = c.POINTER(Track)
+        chapters = c.POINTER(c.POINTER(Chapter))
         signatures = {
+            "media_player_get_full_chapter_descriptions": (integer, ptr, integer, c.POINTER(chapters)),
+            "chapter_descriptions_release": (None, chapters, c.c_uint),
             "new": (ptr, integer, c.POINTER(string)),
             "release": (None, ptr),
             "media_player_new": (ptr, ptr),
@@ -67,8 +74,10 @@ class Player:
             "video_set_mouse_input": (None, ptr, c.c_uint),
             "video_set_key_input": (None, ptr, c.c_uint),
             "audio_get_track_description": (tracks, ptr),
+            "audio_get_track": (integer, ptr),
             "audio_set_track": (integer, ptr, integer),
             "video_get_spu_description": (tracks, ptr),
+            "video_get_spu": (integer, ptr),
             "video_set_spu": (integer, ptr, integer),
             "track_description_list_release": (None, tracks),
         }
@@ -101,6 +110,22 @@ class Player:
                 raise MediaOpenError("Não foi possível iniciar a reprodução.")
         finally:
             self.media_release(media)
+
+    def credits_start(self, duration):
+        chapters = c.POINTER(c.POINTER(Chapter))()
+        count = self.media_player_get_full_chapter_descriptions(self.handle, -1, c.byref(chapters))
+        if count <= 0:
+            return 0
+        try:
+            for index in range(count):
+                chapter = chapters[index].contents
+                name = (chapter.name or b"").decode("utf8", "replace").casefold()
+                if duration / 2 < chapter.offset < duration and any(
+                        word in name for word in ("credits", "créditos", "générique", "abspann")):
+                    return chapter.offset
+        finally:
+            self.chapter_descriptions_release(chapters, count)
+        return 0
 
     def tracks(self, subtitles=False):
         get_tracks = self.video_get_spu_description if subtitles else self.audio_get_track_description

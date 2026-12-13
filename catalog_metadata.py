@@ -2,15 +2,15 @@
 from io import BytesIO
 from functools import lru_cache
 import json
-import os
 from pathlib import Path
 import re
 import sys
-from time import time
 from unicodedata import normalize
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from http.client import HTTPException
+
+from tmdb_catalog import catalog as tmdb_catalog
 
 portable = Path(__file__).parent / "runtime" / "python"
 if portable.is_dir():
@@ -42,11 +42,9 @@ def artwork(url, size):
         return None
 
 
-def tmdb_request(path, token, **query):
-    request = Request("https://api.themoviedb.org/3/" + path + "?" + urlencode(query),
-                      headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
-    with urlopen(request, timeout=6) as response:
-        return json.load(response)
+def tmdb_available():
+    catalog = tmdb_catalog()
+    return bool(catalog["movie"] or catalog["tv"])
 
 
 def search_key(value):
@@ -54,37 +52,29 @@ def search_key(value):
 
 
 @lru_cache(maxsize=32)
-def actor_credits(query, language, token):
-    results = tmdb_request("search/person", token, query=query, language=language).get("results", [])
-    matches = [item for item in results if search_key(item.get("name")) == search_key(query) and item.get("id")]
-    if len(matches) != 1:
+def actor_credits(query):
+    catalog = tmdb_catalog()
+    name = search_key(query)
+    matches = [(kind, record, person) for kind in ("movie", "tv") for record in catalog[kind].values()
+               for person in record.get("credits", {}).get("cast", []) if search_key(person.get("name")) == name]
+    if len({person["id"] for _, _, person in matches if person.get("id")}) > 1:
         return []
-    data = tmdb_request(f"person/{matches[0]['id']}/combined_credits", token, language=language)
-    return data.get("cast") or []
+    return [{**record, "media_type": kind} for kind, record, _ in matches]
 
 
-def trending_titles(namespace, language, token=None):
-    token = token or os.environ.get("CINENAUTA_TMDB_TOKEN")
-    if not token:
-        return []
-    try:
-        return _trending_titles(namespace, language, token, int(time() // (6 * 3600)))
-    except (HTTPException, OSError, ValueError):
-        return []
-
-
-@lru_cache(maxsize=8)
-def _trending_titles(namespace, language, token, time_bucket):
-    response = tmdb_request(f"trending/{namespace}/week", token, language=language)
-    if not isinstance(response, dict) or not isinstance(response.get("results"), list):
-        return []
+def trending_titles(namespace):
+    catalog = tmdb_catalog()
     title_key, original_key, date_key = ("title", "original_title", "release_date") if namespace == "movie" else (
         "name", "original_name", "first_air_date")
-    return [{"id": str(item.get("id", "")), "name": str(item.get(title_key) or ""),
-             "original": str(item.get(original_key) or ""), "released": str(item.get(date_key) or ""),
-             "rating": item.get("vote_average") or 0, "votes": item.get("vote_count") or 0,
-             "rank": index}
-            for index, item in enumerate(response["results"][:20], 1) if isinstance(item, dict) and item.get("id")]
+    results = []
+    for rank, identifier in enumerate(catalog["trending"].get(namespace, []), 1):
+        item = catalog[namespace].get(str(identifier))
+        if item:
+            results.append({"id": str(identifier), "name": item.get(title_key, ""),
+                            "original": item.get(original_key, ""), "released": item.get(date_key, ""),
+                            "rating": item.get("vote_average") or 0, "votes": item.get("vote_count") or 0,
+                            "rank": rank})
+    return results
 
 
 @lru_cache(maxsize=64)
@@ -103,7 +93,15 @@ def poster_accent(url):
     return "#{:02x}{:02x}{:02x}".format(*(round(channel * .52) for channel in rgb))
 
 
-def metadata(title, section, info, language=None, token=None):
+def cast_photo(person):
+    profile = tmdb_image(person.get("profile_path"), "w185")
+    if profile:
+        return profile
+    photo = str(person.get("photo") or person.get("image") or "")
+    return photo if photo.startswith(("https://image.tmdb.org/", "https://upload.wikimedia.org/")) else ""
+
+
+def metadata(title, section, info, language=None):
     if not isinstance(info, dict):
         info = {}
     summary = str(info.get("plot") or info.get("description") or "").strip()
@@ -111,59 +109,102 @@ def metadata(title, section, info, language=None, token=None):
     if isinstance(cast, str):
         people = [(name.strip(), "") for name in cast.split(",") if name.strip()]
     else:
-        people = [(str(person["name"]), str(person.get("photo") or person.get("image") or "")) for person in cast
-                  if isinstance(person, dict) and person.get("name")] if isinstance(cast, list) else []
+        people = []
+        if isinstance(cast, list):
+            for person in cast:
+                if isinstance(person, str) and person.strip():
+                    people.append((person.strip(), ""))
+                elif isinstance(person, dict) and person.get("name"):
+                    people.append((str(person["name"]), cast_photo(person)))
     cover = str(info.get("cover_big") or info.get("movie_image") or info.get("cover") or title.cover)
     backdrop = info.get("backdrop_path") or title.backdrop
     if isinstance(backdrop, list):
         backdrop = next((path for path in backdrop if isinstance(path, str) and path), "")
-    token = token or os.environ.get("CINENAUTA_TMDB_TOKEN")
-    language = language or os.environ.get("CINENAUTA_LANGUAGE", "pt-BR")
+    namespace = "movie" if section == "Filmes" else "tv"
+    records = tmdb_catalog()[namespace]
+    tmdb_id = str(info.get("tmdb_id") or info.get("tmdb") or title.tmdb_id)
+    detail = records.get(tmdb_id)
+    if not detail:
+        title_name = re.sub(r"\s*\[[^\]]+\]", "", str(info.get("o_name") or info.get("name") or title.name)).strip()
+        suffix = re.search(r"\s*\((\d{4})\)\s*$", title_name)
+        if suffix:
+            title_name = title_name[:suffix.start()].strip()
+        wanted = search_key(title_name)
+        year = str(info.get("release_date") or info.get("releaseDate") or info.get("year")
+                   or title.year or (suffix[1] if suffix else ""))[:4]
+        keys = ("title", "original_title") if namespace == "movie" else ("name", "original_name")
+        date_key = "release_date" if namespace == "movie" else "first_air_date"
+        matches = [record for record in records.values() if wanted
+                   and any(search_key(record.get(key, "")) == wanted for key in keys)
+                   and (not year.isdecimal() or str(record.get(date_key) or "")[:4] == year)]
+        if len(matches) == 1:
+            detail = matches[0]
     report = ""
     matched_id = ""
-    if token:
-        namespace = "movie" if section == "Filmes" else "tv"
-        tmdb_id = str(info.get("tmdb_id") or info.get("tmdb") or title.tmdb_id)
-        try:
-            if not (tmdb_id.isascii() and tmdb_id.isdecimal() and int(tmdb_id) > 0):
-                title_name = re.sub(r"\s*\[[^\]]+\]", "", str(info.get("o_name") or info.get("name") or title.name)).strip()
-                suffix = re.search(r"\s*\((\d{4})\)\s*$", title_name)
-                if suffix:
-                    title_name = title_name[:suffix.start()].strip()
-                matches = tmdb_request(f"search/{namespace}", token, query=title_name, language=language).get("results", [])
-                keys = ("title", "original_title") if namespace == "movie" else ("name", "original_name")
-                exact = [match for match in matches if any(
-                    search_key(match.get(key,"")) == search_key(title_name) for key in keys)]
-                year = str(info.get("release_date") or info.get("releaseDate") or info.get("year")
-                           or title.year or (suffix[1] if suffix else ""))[:4]
-                date_key = "release_date" if namespace == "movie" else "first_air_date"
-                if year.isdecimal():
-                    exact = [match for match in exact if str(match.get(date_key,""))[:4] == year]
-                tmdb_id = str(exact[0]["id"]) if len(exact) == 1 else ""
-            if tmdb_id:
-                detail = tmdb_request(f"{namespace}/{tmdb_id}", token, language=language, append_to_response="credits")
-                summary = detail.get("overview") or summary
-                cover = tmdb_image(detail.get("poster_path"), "w342") or cover
-                backdrop = tmdb_image(detail.get("backdrop_path"), "w1280") or backdrop
-                credits = detail.get("credits", {}).get("cast", [])
-                if credits:
-                    provider_photos = {search_key(name): photo for name, photo in people if photo}
-                    people = [(person["name"], tmdb_image(person.get("profile_path"), "w185")
-                               or provider_photos.get(search_key(person["name"]), ""))
-                              for person in credits if person.get("name")]
-                report = "Este produto usa a API do TMDB, sem endosso ou certificação do TMDB."
-                matched_id = tmdb_id
-        except (OSError, HTTPException, ValueError):
-            pass
-    return summary, people[:8], cover, report, backdrop if isinstance(backdrop, str) else "", matched_id
+    if detail:
+        translations = detail.get("overviews", {})
+        summary = translations.get(language) or summary or detail.get("overview") or ""
+        cover = tmdb_image(detail.get("poster_path"), "w342") or cover
+        backdrop = tmdb_image(detail.get("backdrop_path"), "w1280") or backdrop
+        credits = detail.get("credits", {}).get("cast", [])
+        if credits:
+            provider_photos = {search_key(name): photo for name, photo in people if photo}
+            people = [(person["name"], tmdb_image(person.get("profile_path"), "w185")
+                       or provider_photos.get(search_key(person["name"]), ""))
+                      for person in credits if person.get("name")]
+        report = "Este produto usa a API do TMDB, sem endosso ou certificação do TMDB."
+        matched_id = str(detail["id"])
+    return summary, people, cover, report, backdrop if isinstance(backdrop, str) else "", matched_id
 
 
-@lru_cache(maxsize=64)
-def season_stills(tmdb_id, season, language, token):
-    data = tmdb_request(f"tv/{tmdb_id}/season/{season}", token, language=language)
-    return {item["episode_number"]: url for item in data.get("episodes", [])
-            if isinstance(item, dict) and isinstance(item.get("episode_number"), int)
-            and (url := tmdb_image(item.get("still_path"), "w300"))}
+def cast_portraits(names):
+    names = tuple(dict.fromkeys(name.strip() for name in names if 2 <= len(name.strip()) <= 100 and "|" not in name))
+    found = {}
+    for index in range(0, len(names), 50):
+        missing = names[index:index + 50]
+        for language in ("pt", "en"):
+            if not missing:
+                break
+            try:
+                found.update(_wikipedia_portraits(missing, language))
+            except (OSError, HTTPException, ValueError):
+                continue
+            missing = tuple(name for name in missing if name not in found)
+    return {"images": found}
+
+
+@lru_cache(maxsize=128)
+def _wikipedia_portraits(names, language):
+    query = urlencode({
+        "action": "query", "format": "json", "formatversion": 2, "prop": "pageimages|pageterms",
+        "titles": "|".join(names), "redirects": 1, "piprop": "thumbnail|name", "pithumbsize": 240,
+        "pilimit": len(names), "pilicense": "free", "wbptterms": "description",
+    })
+    request = Request(f"https://{language}.wikipedia.org/w/api.php?" + query,
+                      headers={"User-Agent": "Cinenauta/1.0 (https://github.com/haevn-lab/cinenauta)"})
+    with urlopen(request, timeout=5) as response:
+        result = json.load(response).get("query", {})
+    by_name = {search_key(name): {name} for name in names}
+    for alias in [*result.get("normalized", []), *result.get("redirects", [])]:
+        original = by_name.get(search_key(alias.get("from", "")))
+        if original:
+            by_name.setdefault(search_key(alias.get("to", "")), set()).update(original)
+    pages = result.get("pages", [])
+    found = {}
+    for page in pages:
+        matching_names = by_name.get(search_key(page.get("title", "")))
+        description = " ".join(page.get("terms", {}).get("description", []))
+        image_url = page.get("thumbnail", {}).get("source", "")
+        if matching_names and image_url.startswith(("https://upload.wikimedia.org/", "https://thumb.wikimedia.org/")) and re.search(
+                r"\b(ator|atriz|dublador|dubladora|actor|actress|voice artist|voice performer)\b", description, re.I):
+            found.update((name, image_url) for name in matching_names)
+    return found
+
+
+def season_stills(tmdb_id, season):
+    record = tmdb_catalog()["tv"].get(str(tmdb_id), {})
+    stills = record.get("season_stills", {}).get(str(season), {})
+    return {number: url for number, path in stills.items() if (url := tmdb_image(path, "w300"))}
 
 
 def tmdb_image(path, size):

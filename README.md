@@ -1,52 +1,67 @@
-# Cinenauta para Windows
+![Cinenauta para Windows. Sua coleção. Sua próxima sessão.](assets/github-cinenauta.png)
 
-[Read in English](README.en.md)
+# Cinenauta
 
-Protótipo com reprodução integrada, arquivos locais, links HTTP(S) e catálogos de fontes Xtream Codes e M3U.
+Player gratuito e de código aberto para Windows. Reúna **TV ao vivo, filmes e séries** das suas próprias fontes em uma interface de catálogo, com favoritos, pastas e histórico de reprodução. Também dá para abrir arquivos do PC e links diretos de vídeo.
 
-## Como abrir
+[Versões para Windows](https://github.com/haevn-lab/cinenauta/releases) · [Read in English](README.en.md) · [Reportar um problema](https://github.com/haevn-lab/cinenauta/issues)
 
-1. Instale Python 3.10 ou mais recente, 64 bits, com Tkinter.
-2. Instale o [VLC 3 para Windows de 64 bits](https://www.videolan.org/vlc/download-windows.html). O app usa a biblioteca do VLC dentro da própria janela. Para uma cópia portátil, aponte a variável `IPTV_VLC_DIR` para a pasta que contém `libvlc.dll` e `plugins`.
-3. Na pasta do projeto, execute `python -m pip install -r requirements.txt` para instalar o host WebView e o suporte às capas. Esta etapa é dispensada quando as dependências já estão em `runtime/python`. A janela usa o Microsoft Edge WebView2.
-4. Para gerar o executável do Windows, rode `powershell -NoProfile -ExecutionPolicy Bypass -File .\build-launcher.ps1` na pasta do projeto. Abra `Cinenauta.exe` na mesma pasta. Também é possível usar `Abrir IPTV.cmd` ou, durante o desenvolvimento, `python cinenauta.py`.
+## O que você pode fazer
 
-## Adicionar fontes
+| Área | Recursos |
+| --- | --- |
+| **Início** | Veja destaques, continue de onde parou e acompanhe os recém-adicionados e a programação disponível em **Agora na TV**. |
+| **TV ao vivo** | Navegue pelos canais, favorite emissoras e veja a programação quando sua fonte oferecer um guia. |
+| **Filmes e séries** | Busque por título ou elenco, filtre por categoria, escolha temporadas e navegue pelos episódios na horizontal. As fichas mostram sinopse, elenco e retratos quando disponíveis. |
+| **Minha lista** | Salve títulos com a estrela, alterne entre **Capas** e **Lista**, reorganize por arraste e personalize pastas com cores e ícones. O **Histórico** reúne o que está em andamento e o que já foi assistido. |
+| **Player** | Abra arquivos locais ou links HTTP(S). Controle áudio e legendas conforme as faixas disponíveis, use tela cheia ou mantenha o vídeo em PiP enquanto navega. |
+| **Progresso** | Retome a reprodução, marque títulos manualmente ou use a marcação automática perto do fim, conforme suas preferências. |
 
-- Em **Configurações → Fontes → Adicionar Xtream Codes**, informe o servidor com `http://` ou `https://`, a porta quando fornecida, o usuário e a senha. O aplicativo tenta HLS e TS quando houver falha na abertura de um canal.
-- Em **Configurações → Fontes → Adicionar lista M3U**, cole uma URL HTTP(S) ou escolha um arquivo `.m3u` ou `.m3u8`. O catálogo usa os grupos, caminhos e nomes de episódios da lista para identificar filmes e séries quando ela fornece essas informações.
+## Instalação no Windows
 
-**Lembrar neste computador** permite salvar uma fonte de cada tipo para alternar em **Fontes**. As credenciais Xtream e o endereço ou caminho da M3U são criptografados com DPAPI da conta do Windows e salvos em `%LOCALAPPDATA%\Player IPTV`. A fonte salva selecionada é restaurada na próxima abertura.
+1. Instale o **Python 3.10 ou mais recente, de 64 bits**, o [VLC 3 de 64 bits](https://www.videolan.org/vlc/download-windows.html) e o [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) se ainda não estiver disponível.
+2. Baixe o ZIP para Windows da página [Releases](https://github.com/haevn-lab/cinenauta/releases) quando uma versão estiver publicada e extraia todos os arquivos para a mesma pasta.
+3. Na pasta extraída, execute `python -m pip install -r requirements.txt`.
+4. Abra **Cinenauta.exe**.
 
-O protocolo envia os dados ao servidor escolhido. Use HTTPS quando o provedor oferecer.
+![Primeiro acesso em três passos. Adicione uma fonte, explore o catálogo e salve na Minha lista.](assets/github-primeiro-acesso.png)
 
-Alterne entre **TV**, **Filmes** e **Séries** na barra superior. Filmes e séries exibem seis capas por linha, com rolagem independente da lista de categorias. A busca por título ou ator compartilha a barra dos filtros. Em uma série, selecione a temporada e percorra os episódios na horizontal. Os cartões mostram imagens de episódios e retratos do elenco quando disponíveis.
+## Primeiro acesso
 
-Use **Marcar como assistido** na página de detalhes. Em **Configurações → Reprodução**, escolha se o aplicativo deve marcar títulos ao fim da reprodução e ocultar títulos assistidos do catálogo. A bolinha verde identifica episódios novos nas séries acompanhadas. A minutagem e o histórico ficam em `%LOCALAPPDATA%\Player IPTV\catalog.sqlite3`.
+O tour apresenta o catálogo e a **Minha lista** e abre **Adicionar fonte** ao terminar. Você pode voltar a essa tela em **Configurações → Fontes**.
 
-**Favoritos** aparece em Filmes ou Séries quando há itens favoritados nessa seção. Em **Fila**, filmes e séries ficam juntos na ordem escolhida. Adicione pelo botão na página de detalhes e use as setas da fila para mudar a posição. A fila é salva localmente por fonte.
+- **Xtream Codes** pede servidor, usuário e senha. Use HTTPS quando seu provedor oferecer.
+- **Lista M3U** aceita um link HTTP(S) ou um arquivo `.m3u` ou `.m3u8`.
+- Dê um **nome** a cada fonte e deixe **Lembrar neste computador** marcado para guardar várias listas. Na aba **Fontes**, você pode alternar entre elas, renomeá-las, removê-las e atualizar a fonte ativa.
+- Para assistir sem configurar uma lista, use **Abrir vídeo → Deste PC** ou **Por link**.
 
-As sinopses e os nomes de elenco vêm do provedor. Quando a integração opcional com o TMDB encontra o título, ela complementa a sinopse, as fotos e a imagem panorâmica disponíveis. Para ampliar a busca por elenco, salve um token de leitura do TMDB em **Configurações → Idioma**. Ele é criptografado pelo Windows. A variável `CINENAUTA_TMDB_TOKEN` também pode ser usada.
+O Cinenauta é distribuído sem canais, assinaturas ou credenciais. Use fontes e mídias que você tem autorização para acessar.
 
-Logotipo do TMDB por Travis Bell, distribuído sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) na [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg). A cópia usada no app é uma versão rasterizada do original.
+## Atualizações
 
-O Início mostra a capa inteira e a sinopse dos destaques. Quando falta uma imagem panorâmica, o fundo usa um degradê com uma cor da capa. **Adicionados recentemente** reúne filmes e séries com datas fornecidas pela fonte. **Agora na TV** usa a programação Xtream para mostrar canais favoritos ou uma seleção de notícias, filmes, séries e variedades. Em **Configurações → Início**, é possível escolher quais seções aparecem.
+O Cinenauta consulta o GitHub Releases em segundo plano e sinaliza novas versões estáveis no ícone de Configurações. Você também pode verificar em **Configurações → Sobre** e abrir a página da versão.
 
-O carrossel seleciona até cinco títulos do catálogo ativo com base em data de lançamento, data na lista, notas e popularidade disponíveis. Com o TMDB configurado, o ranking também considera filmes e séries em alta na semana. No Início, o aplicativo verifica a lista em segundo plano a cada 15 minutos. Selecione um destaque pelas bolinhas ou arraste o carrossel para o lado.
+Para atualizar, feche o app, extraia a nova versão em uma pasta e abra o novo **Cinenauta.exe**. As fontes, o histórico e as preferências ficam no perfil do Windows, fora da pasta do ZIP.
 
-Em **Configurações → Desempenho**, o **Modo leve** desativa as animações da interface e mantém o destaque fixo. As preferências de estrelas cadentes e rotação voltam a ser aplicadas quando o modo é desligado.
+## Player e atalhos
 
-A Astroteca já abre arquivos locais. A indexação de pastas e o compartilhamento pela rede seguem no roadmap.
+- Clique no vídeo para pausar ou continuar. Dê dois cliques para alternar a tela cheia.
+- Em filmes e séries, use **K** para pausar ou continuar, **J** e **L** para voltar ou avançar 10 segundos, **M** para silenciar e **F** para alternar a tela cheia.
+- Em **Configurações → Reprodução**, ajuste o volume inicial, o formato preferido de TV e a marcação automática de assistidos.
+- Em **Configurações → Desempenho**, desligue as animações, a rotação dos destaques ou ligue o **Modo leve**.
 
-### Diagnóstico privado
+## Dados locais e metadados
 
-Com o perfil salvo, execute `python testar_xtream.py` na mesma conta do Windows para verificar o catálogo. Para verificar também a primeira resposta de um canal, use `python testar_xtream.py --canal 1`, onde o número é a posição no catálogo original. A saída apresenta somente contagens, formatos e o resultado do teste.
+As conexões salvas ficam criptografadas com **Windows DPAPI**, vinculadas à conta que as guardou. O histórico e os favoritos ficam no banco local `%LOCALAPPDATA%\\Player IPTV\\catalog.sqlite3`, separados por fonte.
 
-## Testar o player
+As sinopses e o elenco podem vir da fonte escolhida. Quando há um catálogo estático disponível, o TMDB complementa os metadados, e a Wikipédia pode fornecer retratos ausentes. **Configurações → Metadados** mostra a disponibilidade do catálogo. A ficha de filmes pode abrir o título no Letterboxd para você fazer sua resenha.
 
-- **Astroteca → Abrir vídeo** funciona com mídia local, como MP4 e MKV.
-- **Configurações → Reprodução → Abrir link de vídeo** abre um endereço de mídia HTTP(S), incluindo um manifesto HLS direto.
-- **Áudio** e **Legendas** exibem as faixas detectadas após começar a reprodução.
-- O player de filmes e séries reúne minutagem, reprodução, volume, áudio, legendas e expansão dentro da janela do vídeo.
+## Desenvolvimento e distribuição
 
-O projeto é gratuito e usa a [licença MIT](LICENSE) para seu código. Cada pessoa fornece suas próprias fontes e pode reproduzir as mídias que tem autorização para acessar. Relatos de segurança podem ser enviados conforme [SECURITY.md](SECURITY.md).
+- Para rodar a partir do código, instale os requisitos e execute `python cinenauta.py` ou abra `Abrir IPTV.cmd`.
+- Rode `powershell -ExecutionPolicy Bypass -File .\\build-release.ps1` para montar o ZIP em `dist`. O empacotamento usa uma lista explícita de arquivos públicos.
+- Eleve `VERSION` em `cinenauta.py` para lançar uma nova versão. Ao chegar à branch `main`, o GitHub Actions gera o ZIP e publica a release com a tag correspondente, como `v0.2.0`. O app compara a versão instalada com a versão da tag.
+- Para gerar um catálogo estático autorizado, mantenha `TMDB_READ_TOKEN` como segredo do GitHub Actions e use o workflow **Catálogo TMDB**. O segredo fica no Actions.
+- Para apontar para uma cópia portátil do VLC, use `IPTV_VLC_DIR` com a pasta que contém `libvlc.dll` e `plugins`.
+
+Código sob a [licença MIT](LICENSE). Ícones [Lucide](interface/icons/LICENSE). O projeto usa LibVLC e WebView2. Logotipo TMDB de Travis Bell, sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg). Para relatos de segurança, consulte [SECURITY.md](SECURITY.md).

@@ -44,6 +44,10 @@ to_screen = win_function(user, "ClientToScreen", w.BOOL, handle, point)
 window_at = win_function(user, "WindowFromPoint", handle, w.POINT)
 root_owner = win_function(user, "GetAncestor", handle, handle, w.UINT)
 key_state = win_function(user, "GetAsyncKeyState", w.SHORT, c.c_int)
+load_cursor = win_function(user, "LoadCursorW", handle, handle, c.c_void_p)
+set_cursor = win_function(user, "SetCursor", handle, handle)
+capture_mouse = win_function(user, "SetCapture", handle, handle)
+release_mouse = win_function(user, "ReleaseCapture", w.BOOL)
 update_layer = win_function(user, "UpdateLayeredWindow", w.BOOL, handle, handle,
                             point, c.POINTER(w.SIZE), handle, point, w.DWORD, c.POINTER(Blend), w.DWORD)
 create_dc = win_function(gdi, "CreateCompatibleDC", handle, handle)
@@ -57,15 +61,25 @@ default_subclass = win_function(common, "DefSubclassProc", c.c_ssize_t, handle, 
 
 
 class VideoOverlay:
-    def __init__(self, owner, on_click):
+    def __init__(self, owner, on_click=None, cursor_at=None, on_gesture=None):
         self.owner = owner
         self.on_click = on_click
+        self.cursor_at = cursor_at or self._control_cursor
+        self.on_gesture = on_gesture
+        self.captured = False
+        self.hit_areas = []
+        self.cursors = {kind: load_cursor(None, identifier) for kind, identifier in
+                        {"arrow": 32512, "hand": 32649, "move": 32646, "resize-nwse": 32642,
+                         "resize-nesw": 32643, "resize-x": 32644, "resize-y": 32645}.items()}
         self.layers = {}
         self.proc = subclass_proc(self._message)
         self.input_window = None
+        self.input_bounds = None
 
     def place_input(self, bounds):
+        self.input_bounds = bounds
         if not bounds:
+            self.release_input()
             if self.input_window:
                 show_window(self.input_window, 0)
             return
@@ -88,28 +102,74 @@ class VideoOverlay:
             if position is not None:
                 set_pos(hwnd, None, 0, 0, 0, 0, 0x0013)
 
-    def pointer(self):
+    def release_input(self):
+        if self.captured:
+            self.captured = False
+            release_mouse()
+
+    def pointer(self, captured=False):
         cursor = w.POINT()
         if not get_cursor(c.byref(cursor)):
             return None
         target = window_at(cursor)
-        if not target or root_owner(target, 3) != self.owner or not to_client(self.owner, c.byref(cursor)):
+        if not captured and (not target or root_owner(target, 3) != self.owner):
+            return None
+        if not to_client(self.owner, c.byref(cursor)):
             return None
         return cursor.x, cursor.y, bool(key_state(1) & 0x8000)
+
+    def sync_cursor(self):
+        pointer = self.pointer(self.captured)
+        if pointer is None or self.input_bounds is None:
+            return
+        x, y, _pressed = pointer
+        left, top, width, height = self.input_bounds
+        if self.captured or left <= x < left + width and top <= y < top + height:
+            set_cursor(self.cursors[self.cursor_at(x, y)])
 
     def _message(self, hwnd, message, wparam, lparam, _id, _data):
         if message == 0x0084:  # WM_NCHITTEST
             return 1  # HTCLIENT
         if message == 0x0021:  # WM_MOUSEACTIVATE
             return 3  # MA_NOACTIVATE
-        if message in (0x0201, 0x0203):  # WM_LBUTTONDOWN / WM_LBUTTONDBLCLK
+        if message == 0x0020:  # WM_SETCURSOR
+            self.sync_cursor()
+            return 1
+        if message == 0x0200 and not self.on_gesture:  # WM_MOUSEMOVE
+            self.sync_cursor()
+        if self.on_gesture and message in (0x0200, 0x0201, 0x0202, 0x0203, 0x0215):
+            if message == 0x0215:  # WM_CAPTURECHANGED
+                self.captured = False
+                self.on_gesture("cancel", 0, 0)
+            elif message in (0x0201, 0x0203):
+                pointer = self.pointer()
+                if pointer:
+                    self.captured = True
+                    self.on_gesture("down", *pointer[:2])
+                    capture_mouse(hwnd)
+            elif self.captured:
+                pointer = self.pointer(captured=True)
+                if pointer:
+                    self.on_gesture("up" if message == 0x0202 else "move", *pointer[:2])
+                    self.sync_cursor()
+                if message == 0x0202:
+                    self.release_input()
+            return 0
+        if self.on_click and message in (0x0201, 0x0203):  # WM_LBUTTONDOWN / WM_LBUTTONDBLCLK
             pointer = self.pointer()
             if pointer:
                 self.on_click(*pointer[:2])
             return 0
         return default_subclass(hwnd, message, wparam, lparam)
 
-    def present(self, frames):
+    def has_control_at(self, x, y):
+        return any(left <= x < right and top <= y < bottom for left, top, right, bottom in self.hit_areas)
+
+    def _control_cursor(self, x, y):
+        return "hand" if self.has_control_at(x, y) else "arrow"
+
+    def present(self, frames, hit_areas=()):
+        self.hit_areas = hit_areas
         active = set()
         for index, x, y, encoded in frames:
             active.add(index)
@@ -138,6 +198,8 @@ class VideoOverlay:
             if position is not None:
                 show_window(hwnd, 0)
                 self.layers[index] = (hwnd, data, None)
+        if frames:
+            self.sync_cursor()
 
     @staticmethod
     def _paint(hwnd, position, encoded):

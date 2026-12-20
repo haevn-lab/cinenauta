@@ -2,6 +2,7 @@
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
+from dataclasses import asdict
 from datetime import datetime
 from http.client import HTTPException
 import json
@@ -10,12 +11,14 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import zlib
 from threading import Lock, Thread
 from time import monotonic
 from unicodedata import normalize
 from urllib.error import HTTPError
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, urlopen
+from xml.etree.ElementTree import parse as parse_xml
 
 ROOT = Path(__file__).parent
 if (ROOT / "runtime" / "python").is_dir():
@@ -26,20 +29,58 @@ import webview
 from catalog_metadata import actor_credits, cast_portraits, metadata, poster_accent, search_key, season_stills, tmdb_available, trending_titles
 from m3u import M3U
 from player import MediaOpenError, Player, State
-from testar_xtream import probe_channel
+from tmdb_catalog import catalog_status
 from video_overlay import VideoOverlay, win_function
 from watch_history import WatchHistory, WatchSession, account_key
-from xtream import Xtream
+from xtream import Channel, Title, Xtream
 from xtream_profile import SOURCE_LABELS, SourceProfiles, XtreamProfile, source_client, source_record
 
 NETWORK_ERRORS = (OSError, ValueError, HTTPException)
-VERSION = "0.2.1"
+VERSION = "0.3.4"
 RELEASES = "https://github.com/haevn-lab/cinenauta/releases"
 LATEST_RELEASE = "https://api.github.com/repos/haevn-lab/cinenauta/releases/latest"
 HOME_NETWORKS = ("globo", "sbt", "record", "band", "sportv", "cnn brasil", "hbo",
                  "cartoon network", "espn", "discovery channel", "telecine premium", "gnt",
                  "multishow", "globonews", "warner channel", "megapix")
 HOME_CATALOGS = ("Filmes", "Séries")
+TRACK_NAMES = {
+    "pt-BR": {"portuguese", "portugues", "por", "pt", "pob"},
+    "en-US": {"english", "ingles", "eng", "en"},
+    "es-ES": {"spanish", "espanol", "espanhol", "spa", "es"},
+    "fr-FR": {"french", "francais", "frances", "fre", "fra", "fr"},
+    "de-DE": {"german", "deutsch", "alemao", "ger", "deu", "de"},
+    "it-IT": {"italian", "italiano", "ita", "it"},
+}
+
+
+def pip_size(aspect, preferred_width, available_width, available_height):
+    upper = max(1, min(available_width, int(available_height * aspect)))
+    lower = min(upper, max(152, round(130 * aspect)))
+    width = max(lower, min(upper, round(preferred_width)))
+    return width, max(1, round(width / aspect))
+
+
+def resize_pip(box, work, aspect, edges, dx, dy):
+    left, top, width, height = box
+    work_left, work_top, work_width, work_height = work
+    horizontal, vertical = edges
+    # Project a corner's motion onto the video diagonal and keep the opposite corner fixed.
+    change_x = horizontal * dx
+    change_y = vertical * dy * aspect
+    if horizontal and vertical:
+        change = (change_x * aspect ** 2 + change_y) / (aspect ** 2 + 1)
+    else:
+        change = change_x + change_y
+    available_width = (work_left + work_width - left if horizontal > 0 else
+                       left + width - work_left if horizontal < 0 else work_width)
+    available_height = (work_top + work_height - top if vertical > 0 else
+                        top + height - work_top if vertical < 0 else work_height)
+    new_width, new_height = pip_size(aspect, width + change, available_width, available_height)
+    x = left if horizontal > 0 else left + width - new_width if horizontal < 0 else left + (width - new_width) // 2
+    y = top if vertical > 0 else top + height - new_height if vertical < 0 else top + (height - new_height) // 2
+    x = max(work_left, min(x, work_left + work_width - new_width))
+    y = max(work_top, min(y, work_top + work_height - new_height))
+    return x, y, new_width, new_height
 
 
 def error_message(error):
@@ -138,6 +179,7 @@ class Desktop:
         self.language = os.environ.get("CINENAUTA_LANGUAGE", "pt-BR")
         self.live_formats = {}
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vlc")
+        self.playback_network = ThreadPoolExecutor(max_workers=2, thread_name_prefix="media-address")
         self.lock = Lock()
         self.revision = 0
         self.closing = False
@@ -149,16 +191,28 @@ class Desktop:
         self.volume = 75
         self.volume_pending = False
         self.auto_watched = True
+        self.credits_minutes = None
+        self.track_preferences = ("", "")
+        self.pending_tracks = set()
         self.vod_fullscreen_restore = None
         self.live = None
         self.attempts = []
-        self.recovery = []
+        self.pending_media = None
+        self.reconnect_at = 0
+        self.reconnections = 0
+        self.buffering_since = 0
+        self.requested_at = 0
+        self.first_play_ms = None
+        self.buffer_events = 0
         self.deadline = 0
         self.playing_since = 0
         self.hwnd = 0
         self.bounds = None
         self.panel = None
         self.pip = None
+        self.pip_active = False
+        self.pip_aspect = None
+        self.pip_probe_after = 0
         self.video_overlay = None
 
     def restore(self):
@@ -208,22 +262,35 @@ class Desktop:
             return {"error": error_message(error)}
 
     def _connect(self, client, defer_channels=False):
+        account = account_key(client)
+        cached = set()
         if defer_channels:
-            preferred = client.preferred_output()
             catalogs = {}
+            if self.history:
+                try:
+                    for section, rows in self.history.cached_catalogs(account).items():
+                        item_type = Channel if section == "TV ao vivo" else Title
+                        catalogs[section] = {entry["stream_id"]: item_type(**entry) for entry in rows}
+                except (sqlite3.Error, TypeError, ValueError, KeyError):
+                    catalogs = {}
+            cached = set(catalogs)
+            preferred = "m3u8" if cached else client.preferred_output()
         else:
             channels, preferred = client.live_catalog()
             catalogs = {"TV ao vivo": {item.stream_id: item for item in channels}}
         self.stop()
         with self.lock:
             self.client = client
-            self.account = account_key(client)
+            self.account = account
             self.catalogs = catalogs
             self.details_cache.clear()
             self.episodes.clear()
             self.live_formats.clear()
             self.preferred = preferred
-        return {"connected": True, "channels": len(catalogs.get("TV ao vivo", {})), "profile": self.account,
+        if not defer_channels:
+            self._cache_catalog(client, account, "TV ao vivo", catalogs["TV ao vivo"])
+        return {"connected": True, "channels": len(catalogs.get("TV ao vivo", {})), "profile": account,
+                "cachedSections": sorted(cached),
                 "source": "m3u" if isinstance(client, M3U) else "xtream"}
 
     def sources(self):
@@ -259,14 +326,29 @@ class Desktop:
         if remember:
             try:
                 self._write_source(record)
+                self._cache_playlist(client, record["id"])
             except NETWORK_ERRORS:
                 result["notice"] = "Fonte aberta. Não foi possível salvá-la."
         return result
 
     def _launch_source(self, client, name, restore=False):
+        cached = None
         if isinstance(client, M3U):
-            client.load()
+            if restore and client.mode == "url":
+                try:
+                    cached = self.source_profiles.read_playlist(account_key(client))
+                    if cached:
+                        client.load(cached)
+                except (OSError, ValueError, zlib.error):
+                    cached = None
+                    client = M3U(client.mode, client.location, client.explicit_guide)
+            if not cached:
+                client.load()
         result = self._connect(client, defer_channels=restore and isinstance(client, Xtream))
+        if cached:
+            result["cachedSections"] = ["TV ao vivo", *HOME_CATALOGS]
+        else:
+            self._cache_playlist(client, result["profile"])
         with self.lock:
             self.source_name = name
         return result
@@ -289,21 +371,21 @@ class Desktop:
         except NETWORK_ERRORS as error:
             return {"error": error_message(error)}
 
-    def _add_playlist(self, mode, location, remember, name):
+    def _add_playlist(self, mode, location, remember, name, guide_url=""):
         try:
-            return self._add_source(M3U(mode, location), remember, name)
+            return self._add_source(M3U(mode, location, guide_url), remember, name)
         except ValueError as error:
             return {"error": str(error)}
         except NETWORK_ERRORS as error:
             return {"error": error_message(error)}
 
-    def add_playlist_url(self, location, remember, name=""):
-        return self._add_playlist("url", location.strip(), remember, name)
+    def add_playlist_url(self, location, remember, name="", guide_url=""):
+        return self._add_playlist("url", location.strip(), remember, name, guide_url)
 
-    def add_playlist_file(self, remember, name=""):
+    def add_playlist_file(self, remember, name="", guide_url=""):
         selected = self.window.create_file_dialog(webview.FileDialog.OPEN,
                                                   file_types=("Listas M3U (*.m3u;*.m3u8)", "Todos (*.*)"))
-        return self._add_playlist("file", selected[0], remember, name) if selected else {}
+        return self._add_playlist("file", selected[0], remember, name, guide_url) if selected else {}
 
     def reload_source(self):
         with self.lock:
@@ -311,6 +393,8 @@ class Desktop:
         if client is None:
             return {"error": "Adicione uma fonte primeiro."}
         try:
+            if isinstance(client, M3U):
+                client = M3U(client.mode, client.location, client.explicit_guide)
             return self._launch_source(client, name)
         except NETWORK_ERRORS as error:
             return {"error": error_message(error)}
@@ -347,21 +431,78 @@ class Desktop:
                 self.source_profiles.write(stored)
         except NETWORK_ERRORS:
             return {"error": "Não foi possível remover a fonte salva."}
+        if self.history:
+            try:
+                self.history.forget_catalog(identifier)
+            except sqlite3.Error:
+                pass
+        try:
+            self.source_profiles.playlist_cache_path(identifier).unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass
         return {"notice": "Fonte removida das fontes salvas."}
 
-    def _catalog(self, section):
+    def _cache_playlist(self, client, account):
+        snapshot = getattr(client, "snapshot", None)
+        if not isinstance(client, M3U) or not snapshot:
+            return
+        try:
+            with self.source_lock:
+                if any(record["id"] == account for record in self.source_profiles.load()["entries"]):
+                    self.source_profiles.remember_playlist(account, snapshot)
+        except (OSError, ValueError):
+            pass
+
+    def _cache_catalog(self, client, account, section, items):
+        if not self.history or not isinstance(client, Xtream):
+            return
+        rows = []
+        for item in items.values():
+            row = asdict(item)
+            for field in ("cover", "backdrop"):
+                if not row.get(field):
+                    continue
+                try:
+                    url = urlsplit(row[field])
+                    parts = set(unquote(url.path).split("/"))
+                    if (url.query or url.fragment or url.username or not image_url(row[field])
+                            or client.username in parts or client.password in parts):
+                        row[field] = ""
+                except ValueError:
+                    row[field] = ""
+            rows.append(row)
+        try:
+            with self.source_lock:
+                if not any(record["id"] == account for record in self.source_profiles.load()["entries"]):
+                    return
+                self.history.save_catalog(account, section, rows)
+        except (OSError, sqlite3.Error, ValueError):
+            pass
+
+    def _catalog(self, section, refresh=False):
         with self.lock:
             client = self.client
             account = self.account
             existing = self.catalogs.get(section)
         if client is None:
             return client, account, {}
-        if existing is None:
-            loaded = client.live_channels() if section == "TV ao vivo" else client.on_demand_catalog(section)
+        if existing is None or refresh:
+            if section == "TV ao vivo":
+                loaded, preferred = client.live_catalog()
+            else:
+                loaded, preferred = client.on_demand_catalog(section), None
+            entries = {item.stream_id: item for item in loaded}
             with self.lock:
                 if client is not self.client:
                     raise ValueError("A fonte mudou.")
-                existing = self.catalogs.setdefault(section, {item.stream_id: item for item in loaded})
+                if existing is not None:
+                    for key in tuple(self.details_cache):
+                        if key[0] == section and existing.get(key[1]) != entries.get(key[1]):
+                            self.details_cache.pop(key, None)
+                self.catalogs[section] = existing = entries
+                if preferred:
+                    self.preferred = preferred
+            self._cache_catalog(client, account, section, entries)
         return client, account, existing
 
     def _history(self, account, section):
@@ -372,11 +513,11 @@ class Desktop:
                 pass
         return set(), {}
 
-    def catalog(self, section):
+    def catalog(self, section, refresh=False):
         if section not in ("TV ao vivo", "Filmes", "Séries"):
             return {"items": []}
         try:
-            _, account, catalog = self._catalog(section)
+            _, account, catalog = self._catalog(section, bool(refresh))
             favorites, progress = self._history(account, section)
         except NETWORK_ERRORS as error:
             return {"items": [], "error": error_message(error)}
@@ -414,7 +555,7 @@ class Desktop:
         sections = HOME_CATALOGS
         try:
             if isinstance(client, M3U):
-                refreshed_client = M3U(client.mode, client.location)
+                refreshed_client = M3U(client.mode, client.location, client.explicit_guide)
                 refreshed_client.load()
                 loaded = [refreshed_client.on_demand_catalog(section) for section in sections]
                 sections = (*sections, "TV ao vivo")
@@ -436,6 +577,9 @@ class Desktop:
                         self.details_cache.pop(key, None)
             self.catalogs.update(refreshed)
             self.client = refreshed_client
+        self._cache_playlist(refreshed_client, account)
+        for section, items in refreshed.items():
+            self._cache_catalog(refreshed_client, account, section, items)
         return {section: self._catalog_rows(items, *self._history(account, section), account, section)
                 for section, items in refreshed.items()}
 
@@ -496,6 +640,11 @@ class Desktop:
 
     def set_auto_watched(self, enabled):
         self.auto_watched = bool(enabled)
+
+    def set_playback_preferences(self, credits, audio, subtitles):
+        self.credits_minutes = int(credits) if credits in ("0", "2", "5", "10") else None
+        self.track_preferences = (audio if audio in TRACK_NAMES else "",
+                                  subtitles if subtitles in (*TRACK_NAMES, "off") else "")
 
     def home_trending(self):
         return {section: trending_titles(kind) for section, kind in zip(HOME_CATALOGS, ("movie", "tv"))}
@@ -632,7 +781,7 @@ class Desktop:
                 self.details_cache.clear()
 
     def metadata_settings(self):
-        return {"configured": tmdb_available()}
+        return catalog_status()
 
     def set_live_format(self, value):
         if value in ("auto", "m3u8", "ts"):
@@ -688,17 +837,40 @@ class Desktop:
         except (OSError, sqlite3.Error):
             return {"error": "Não foi possível organizar a lista."}
 
-    def guide(self, identifier):
-        if identifier not in self.catalogs.get("TV ao vivo", {}):
+    def guide(self, identifier, limit=2):
+        with self.lock:
+            client = self.client
+            available = identifier in self.catalogs.get("TV ao vivo", {})
+        if not available or not client:
             return []
-        return self._read_guide(self.client, identifier)
+        return self._read_guide(client, identifier, min(12, max(1, int(limit))))
+
+    def guide_overview(self, identifier):
+        with self.lock:
+            client, account = self.client, self.account
+            catalog = dict(self.catalogs.get("TV ao vivo", {}))
+        if not client or not catalog:
+            return []
+        favorites, _ = self._history(account, "TV ao vivo")
+        shortlist = shortlist_home_channels(catalog.values(), favorites)
+        if identifier in catalog:
+            shortlist = [catalog[identifier], *(item for item in shortlist if item.stream_id != identifier)]
+
+        def read(channel):
+            return {"name": channel.name, "programs": self._read_guide(client, channel.stream_id, 12)}
+
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="schedule") as pool:
+            return list(pool.map(read, shortlist[:8]))
 
     @staticmethod
-    def _read_guide(client, identifier):
+    def _read_guide(client, identifier, limit=2):
         try:
-            response = client.request("get_short_epg", stream_id=identifier, limit=4)
-            entries = response.get("epg_listings", [])
             current_time = datetime.now().timestamp()
+            if isinstance(client, M3U):
+                return [{**item, "current": item["start"] <= current_time < item["end"]}
+                        for item in client.guide_programs(identifier, limit)]
+            response = client.request("get_short_epg", stream_id=identifier, limit=max(4, limit))
+            entries = response.get("epg_listings", [])
             result = []
             for entry in entries:
                 start = epg_time(entry, "start", "start")
@@ -715,7 +887,7 @@ class Desktop:
                     if start is None or start > current_time or current:
                         result.append({"title": title, "current": current, "start": start, "end": stop})
             result.sort(key=lambda item: (not item["current"], item["start"] or float("inf")))
-            return result[:2]
+            return result[:limit]
         except (*NETWORK_ERRORS, AttributeError, TypeError):
             return []
 
@@ -740,6 +912,7 @@ class Desktop:
             self.revision += 1
             revision = self.revision
             self.playback_request = args
+            self.requested_at = monotonic()
         self.worker.submit(self._start, revision, *args)
         return {"revision": revision}
 
@@ -750,9 +923,11 @@ class Desktop:
                 return {"error": "A reprodução não está mais disponível."}
             self.revision += 1
             revision = self.revision
+            self.requested_at = monotonic()
             client, channel, location, watch, local = self.playback_request
-        if watch is not None:
-            watch = WatchSession(watch.account, watch.section, watch.title, watch.media, position or watch.resume)
+            if watch is not None:
+                watch = WatchSession(watch.account, watch.section, watch.title, watch.media, position or watch.resume)
+            self.playback_request = (client, channel, location, watch, local)
         self.worker.submit(self._start, revision, client, channel, location, watch, local)
         return {"revision": revision, "seek_after_start": watch is None}
 
@@ -764,7 +939,7 @@ class Desktop:
         if section == "TV ao vivo":
             if isinstance(client, M3U):
                 source, local = client.media[identifier]
-                return self._new_reproduction(None, None, source, None, local)
+                return self._new_reproduction(client, item, source, None, local)
             return self._new_reproduction(client, item, None, None, False)
         media = self.episodes.get(identifier, {}).get(episode_id) if section == "Séries" else item
         if media is None:
@@ -804,16 +979,25 @@ class Desktop:
         self.worker.submit(self._stop, revision).result()
 
     def _stop(self, revision):
+        if self.pending_media:
+            self.pending_media[0].cancel()
+            self.pending_media = None
         if self.player:
             self._save_watch()
             self.player.media_player_stop(self.player.handle)
         self.watch = None
         self.live = None
         self.attempts = []
-        self.recovery = []
+        self.reconnect_at = 0
+        self.reconnections = 0
+        self.buffering_since = 0
+        self.first_play_ms = None
+        self.buffer_events = 0
         self.playback = {"state": "idle", "revision": revision}
 
     def _start(self, revision, client, channel, location, watch, local):
+        if revision != self.revision or self.closing:
+            return
         self._stop(revision)
         if revision != self.revision or self.closing:
             return
@@ -826,23 +1010,25 @@ class Desktop:
             return
         self.watch = watch
         if channel is not None:
-            preferred = self.live_format_preference
-            if preferred == "auto":
-                preferred = self.live_formats.get(channel.stream_id, self.preferred)
-            alternate = "ts" if preferred == "m3u8" else "m3u8"
-            self.live = (client, channel)
-            self.attempts = [preferred, alternate]
-            self.recovery = self.attempts.copy()
+            if isinstance(client, M3U):
+                candidates = [(location, local, "direct")]
+            else:
+                preferred = self.live_format_preference
+                if preferred == "auto":
+                    preferred = self.live_formats.get(channel.stream_id, self.preferred)
+                alternate = "ts" if preferred == "m3u8" else "m3u8"
+                candidates = [(client.live_url(channel, fmt), False, fmt) for fmt in (preferred, alternate)]
+            self.live = (channel.stream_id, candidates)
+            self.attempts = candidates.copy()
             self._next_live(revision)
-        else:
-            if watch is not None and client is not None:
-                try:
-                    location = client.resolve_on_demand_url(location)
-                except NETWORK_ERRORS:
-                    pass
-            if revision == self.revision and not self._open(revision, location, local=local):
-                self.playback = {"state": "error", "revision": revision,
-                                 "message": "Não foi possível abrir este vídeo."}
+        elif watch is not None and client is not None:
+            self.pending_media = (self.playback_network.submit(client.resolve_on_demand_url, location), location)
+        elif revision == self.revision:
+            self._open_video(revision, location, local)
+
+    def _open_video(self, revision, location, local=False):
+        if not self._open(revision, location, local=local):
+            self.playback = {"state": "error", "revision": revision, "message": "Não foi possível abrir este vídeo."}
 
     def _open(self, revision, location, local=False, output=None):
         try:
@@ -851,26 +1037,26 @@ class Desktop:
             return False
         self.player.audio_set_volume(self.player.handle, self.volume)
         self.volume_pending = True
-        self.deadline = monotonic() + (14 if output else 25)
+        self.deadline = monotonic() + (10 if output else 25)
         self.playing_since = 0
+        self.buffering_since = 0
+        self.pending_tracks = {index for index, value in enumerate(self.track_preferences) if value}
         self.playback = {"state": "loading", "revision": revision, "format": output}
         return True
 
     def _next_live(self, revision):
-        client, channel = self.live
-        while revision == self.revision and (self.attempts or self.recovery):
-            if self.attempts:
-                output = self.attempts.pop(0)
-            else:
-                output = self.recovery.pop(0)
-                self.player.media_player_stop(self.player.handle)
-                valid, _ = probe_channel(client, channel, output)
-                if not valid or revision != self.revision:
-                    continue
-            if self._open(revision, client.live_url(channel, output), output=output):
+        while revision == self.revision and self.attempts:
+            location, local, output = self.attempts.pop(0)
+            if self._open(revision, location, local, output):
                 return
-        self.playback = {"state": "error", "revision": revision,
-                         "message": "O canal não abriu em HLS nem TS."}
+        if revision != self.revision:
+            return
+        if self.reconnections < 2:
+            self.reconnections += 1
+            self.reconnect_at = monotonic() + self.reconnections
+            self.playback = {"state": "reconnecting", "revision": revision, "attempt": self.reconnections}
+        else:
+            self.playback = {"state": "error", "revision": revision, "message": "Não foi possível abrir este canal."}
 
     def status(self):
         if self.closing:
@@ -883,12 +1069,43 @@ class Desktop:
             return playback
         if playback["revision"] != self.revision:
             return {"state": "loading", "revision": self.revision}
+        if self.pending_media:
+            future, location = self.pending_media
+            if not future.done():
+                return playback
+            self.pending_media = None
+            try:
+                location = future.result()
+            except NETWORK_ERRORS:
+                pass
+            if playback["revision"] == self.revision:
+                self._open_video(playback["revision"], location)
+            return self.playback.copy()
+        now = monotonic()
+        if self.reconnect_at:
+            if now >= self.reconnect_at:
+                self.reconnect_at = 0
+                self.attempts = self.live[1][:1]
+                self._next_live(playback["revision"])
+            return self.playback.copy()
         handle = self.player.handle
         state = self.player.media_player_get_state(handle)
+        if self.pip_active and now >= self.pip_probe_after and state in (State.PLAYING, State.PAUSED):
+            self.pip_probe_after = now + 1
+            aspect = self.player.video_aspect()
+            if aspect and aspect != self.pip_aspect:
+                from System import Action
+                revision = playback["revision"]
+
+                def refresh_pip_aspect():
+                    if self.pip_active and self.revision == revision:
+                        self.fit_pip_aspect(aspect)
+
+                self.window.native.BeginInvoke(Action(refresh_pip_aspect))
         if self.watch:
             self.watch.sample(self.player, state)
             if not self.watch.completed and (abs(self.watch.position - self.watch.saved_position) >= 5000
-                                             or self.auto_watched and self.watch.at_credits()):
+                                             or self.auto_watched and self.watch.at_credits(self.credits_minutes)):
                 self._save_watch(final=False)
             playback.update(position=self.watch.position, duration=self.watch.duration,
                             seekable=bool(self.player.media_player_is_seekable(handle)))
@@ -897,19 +1114,26 @@ class Desktop:
                             duration=max(0, self.player.media_player_get_length(handle)),
                             seekable=bool(self.player.media_player_is_seekable(handle)))
         if state == State.PLAYING:
+            self.buffering_since = 0
             if self.volume_pending:
                 self.volume_pending = self.player.audio_set_volume(handle, self.volume) != 0
             if not self.playing_since:
                 self.playing_since = monotonic()
-            elif self.live and monotonic() - self.playing_since >= 2:
-                self.live_formats[self.live[1].stream_id] = playback["format"]
+            if self.first_play_ms is None:
+                self.first_play_ms = max(0, round((now - self.requested_at)*1000))
+            elif self.live and now - self.playing_since >= 2:
+                if playback["format"] in ("m3u8", "ts"):
+                    self.live_formats[self.live[0]] = playback["format"]
+                    self.live[1].sort(key=lambda item: item[2] != playback["format"])
                 self.attempts.clear()
-                self.recovery.clear()
+            if self.pending_tracks and now - self.playing_since < 6:
+                self._apply_track_preferences()
             playback["state"] = "playing"
         elif state == State.PAUSED:
             playback["state"] = "paused"
-        elif state in (State.ERROR, State.ENDED) or not self.playing_since and monotonic() > self.deadline:
-            if self.live and (self.attempts or self.recovery):
+        elif (state in (State.ERROR, State.ENDED) or not self.playing_since and now > self.deadline
+              or self.live and self.buffering_since and now - self.buffering_since > 10):
+            if self.live:
                 self._next_live(playback["revision"])
                 return self.playback.copy()
             completed = state == State.ENDED and self.playing_since
@@ -921,7 +1145,12 @@ class Desktop:
             playback.update(state="ended" if completed else "error", message="A transmissão encerrou." if completed
                             else "Não foi possível iniciar a reprodução.")
         elif state == State.BUFFERING:
-            playback["state"] = "loading"
+            if self.playing_since and not self.buffering_since:
+                self.buffer_events += 1
+            self.buffering_since = self.buffering_since or now
+            playback["state"] = "buffering" if self.playing_since else "loading"
+        if self.first_play_ms is not None:
+            playback.update(firstPlayMs=self.first_play_ms, bufferEvents=self.buffer_events)
         self.playback = playback
         return playback
 
@@ -952,7 +1181,7 @@ class Desktop:
             watch.sample(self.player, self.player.media_player_get_state(self.player.handle))
         if watch.completed or watch.resume or watch.position <= 0:
             return
-        complete = self.auto_watched and watch.at_credits()
+        complete = self.auto_watched and watch.at_credits(self.credits_minutes)
         if watch.position == watch.saved_position and not complete:
             return
         try:
@@ -965,11 +1194,25 @@ class Desktop:
         except (OSError, sqlite3.Error):
             pass
 
-    def pause(self):
-        self.worker.submit(self._control, "media_player_pause")
+    def pause(self, paused=None, revision=None):
+        if paused is None:
+            self.worker.submit(self._control, "media_player_pause")
+            return
+
+        def apply():
+            if revision != self.revision or self.playback.get("revision") != revision or not self.player:
+                return False
+            self._control("media_player_set_pause", int(bool(paused)))
+            return True
+
+        return self.worker.submit(apply).result()
 
     def seek(self, milliseconds):
-        self.worker.submit(self._control, "media_player_set_time", max(0, int(milliseconds)))
+        def seek_current():
+            if self.watch:
+                self.watch.seek_quiet_until = monotonic() + 3
+            self._control("media_player_set_time", max(0, int(milliseconds)))
+        self.worker.submit(seek_current)
 
     def set_volume(self, value):
         self.volume = max(0, min(100, int(value)))
@@ -985,9 +1228,51 @@ class Desktop:
         return self.worker.submit(read).result()
 
     def set_track(self, identifier, subtitles=False):
-        result = self.worker.submit(self._control, "video_set_spu" if subtitles else "audio_set_track",
-                                    int(identifier)).result()
+        def apply():
+            result = self._control("video_set_spu" if subtitles else "audio_set_track", int(identifier))
+            if result == 0:
+                self.pending_tracks.discard(int(bool(subtitles)))
+            return result
+        result = self.worker.submit(apply).result()
         return result == 0
+
+    def _apply_track_preferences(self):
+        for kind in tuple(self.pending_tracks):
+            language = self.track_preferences[kind]
+            operation = "video_set_spu" if kind else "audio_set_track"
+            if language == "off":
+                matched = -1
+            else:
+                aliases = TRACK_NAMES.get(language, set())
+                matched = next((identifier for identifier, name in self.player.tracks(bool(kind)) if identifier >= 0
+                                and aliases.intersection(channel_words(name).split())), None)
+            if matched is not None and self._control(operation, matched) == 0:
+                self.pending_tracks.discard(kind)
+
+    def open_subtitle(self):
+        revision = self.revision
+        selected = self.window.create_file_dialog(webview.FileDialog.OPEN,
+                                                  file_types=("Legendas (*.srt;*.ass;*.ssa;*.vtt)",))
+        if not selected:
+            return {}
+
+        def attach():
+            if revision != self.revision or not self.player:
+                return False
+            source = Path(selected[0]).resolve().as_uri().encode("utf-8")
+            result = self._control("media_player_add_slave", 0, source, True) == 0
+            if result:
+                self.pending_tracks.discard(1)
+            return result
+        return {"added": self.worker.submit(attach).result()}
+
+    def adjust_track_delay(self, subtitles, delta):
+        def adjust():
+            current = self._control("video_get_spu_delay" if subtitles else "audio_get_delay") or 0
+            value = max(-10_000_000, min(10_000_000, current + max(-500, min(500, int(delta)))*1000))
+            operation = "video_set_spu_delay" if subtitles else "audio_set_delay"
+            return value//1000 if self._control(operation, value) == 0 else current//1000
+        return self.worker.submit(adjust).result()
 
     def _control(self, method, *args):
         if self.player:
@@ -1059,10 +1344,13 @@ class Desktop:
             pointer = self.video_overlay.pointer()
             x, y, width, height = self.bounds[0]
             if pointer and x <= pointer[0] < x + width and y <= pointer[1] < y + height:
+                if self.video_overlay.has_control_at(*pointer[:2]):
+                    from System import Action
+                    self.window.native.BeginInvoke(Action(self.video_overlay.sync_cursor))
                 return pointer
         return None
 
-    def present_video_overlay(self, frames):
+    def present_video_overlay(self, frames, hit_areas=()):
         if not self.video_overlay or self.closing:
             return
         from System import Action
@@ -1071,12 +1359,19 @@ class Desktop:
             if not self.bounds or not self.bounds[0] or self.pip and self.pip.Visible:
                 self.video_overlay.present([])
             else:
-                self.video_overlay.present(frames)
+                self.video_overlay.present(frames, hit_areas)
 
         self.window.native.Invoke(Action(present))
 
     def set_vod_pip(self, enabled, labels=None):
         from System import Action
+
+        aspect = None
+        if enabled:
+            def read_aspect():
+                return self.player.video_aspect() if self.player else None
+
+            aspect = self.worker.submit(read_aspect).result()
 
         def update():
             native = self.window.native
@@ -1085,6 +1380,7 @@ class Desktop:
                 self.video_overlay.present([])
                 if self.pip is None:
                     self._create_pip()
+                self.fit_pip_aspect(aspect or 16 / 9)
                 self._label_pip(labels)
                 # WinForms reparents the existing video handle so VLC keeps playing.
                 self.panel.Hide()
@@ -1099,7 +1395,10 @@ class Desktop:
                 self.panel.Show()
                 self.pip_controls.Show(self.pip)
                 self.position_pip_controls()
+                self.pip_probe_after = 0
+                self.pip_active = True
             elif self.pip and self.pip.Visible:
+                self.pip_active = False
                 self.pip_control_input.place_input(None)
                 self.pip_controls.Hide()
                 self.panel.Hide()
@@ -1112,13 +1411,13 @@ class Desktop:
         self.window.native.Invoke(Action(update))
 
     def _label_pip(self, labels):
-        controls = (*self.pip_buttons, self.pip_grip, self.pip_resize)
-        for control, label in zip(controls, labels[:5], strict=True):
+        for control, label in zip(self.pip_buttons, (*labels[:3], *labels[6:]), strict=True):
             control.AccessibleName = label
             self.pip_tooltips.SetToolTip(control, label)
         self.pip.Text = labels[5]
+        self.pip_controls.AccessibleDescription = ". ".join(labels[3:5])
 
-    def update_pip_playback(self, playing, label, labels=None):
+    def update_pip_playback(self, playing, label, labels=None, timeline=None):
         from System import Action
 
         def update():
@@ -1126,22 +1425,32 @@ class Desktop:
                 if labels:
                     self._label_pip(labels)
                 button = self.pip_buttons[0]
-                button.Text = "Ⅱ" if playing else "▶"
+                icon = "pause" if playing else "play"
+                self.pip_play_icon = icon
                 button.AccessibleName = label
                 self.pip_tooltips.SetToolTip(button, label)
+                if timeline is not None:
+                    self.update_pip_timeline(*timeline)
 
         self.window.native.Invoke(Action(update))
 
     def _create_pip(self):
         from ctypes import wintypes
-        from System.Drawing import Brushes, Color, Font, Point, Size
+        from System import Array, Convert
+        from System.Drawing import (
+            Bitmap, Color, Font, Graphics, Pen, Point, PointF, Rectangle, RectangleF,
+            Size, SolidBrush, StringAlignment, StringFormat,
+        )
+        from System.Drawing.Drawing2D import LineCap, LineJoin, SmoothingMode
+        from System.Drawing.Imaging import ImageFormat, PixelFormat
+        from System.Drawing.Text import TextRenderingHint
+        from System.IO import MemoryStream
         from System.Windows.Forms import (
-            AccessibleRole, AnchorStyles, Button, Cursor, Cursors, DockStyle, FlatStyle,
-            Form, FormBorderStyle, FormStartPosition, Keys, Label, MouseButtons, Panel, Screen, ToolTip,
+            AccessibleRole, Button, Cursors, DockStyle, FlatStyle,
+            Form, FormBorderStyle, FormStartPosition, Keys, Panel, Screen, SystemInformation, Timer, ToolTip,
         )
 
         user = ctypes.WinDLL("user32", use_last_error=True)
-        release_capture = win_function(user, "ReleaseCapture", wintypes.BOOL)
         send_message = win_function(user, "SendMessageW", ctypes.c_ssize_t, wintypes.HWND,
                                     wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
         pip = Form()
@@ -1150,8 +1459,7 @@ class Desktop:
         pip.ShowInTaskbar = False
         pip.FormBorderStyle = getattr(FormBorderStyle, "None")
         pip.StartPosition = FormStartPosition.Manual
-        pip.ClientSize = Size(416, 280)
-        pip.MinimumSize = Size(290, 190)
+        pip.ClientSize = Size(416, 234)
         pip.KeyPreview = True
         area = Screen.FromControl(self.window.native).WorkingArea
         pip.Location = Point(area.Right - pip.Width - 20, area.Bottom - pip.Height - 20)
@@ -1162,15 +1470,83 @@ class Desktop:
         controls.FormBorderStyle = getattr(FormBorderStyle, "None")
         controls.ShowInTaskbar = False
         controls.StartPosition = FormStartPosition.Manual
-        controls.ClientSize = Size(pip.ClientSize.Width, 40)
+        controls.ClientSize = pip.ClientSize
         controls.KeyPreview = True
         transparent = Color.FromArgb(1, 2, 3)
         ink = Color.FromArgb(248, 251, 255)
+        highlight = Color.FromArgb(105, 231, 255)
+        charcoal = Color.FromArgb(24, 27, 32)
+        chip = Color.FromArgb(166, 20, 23, 29)
+        chip_hover = Color.FromArgb(224, 35, 45, 56)
+        light = Color.FromArgb(232, 240, 245, 249)
+        light_hover = Color.FromArgb(191, 236, 246)
+        controls_visible = True
+        last_activity = monotonic()
+        pointer_position = None
+        hovered_control = None
+        tooltip_at = None
+        keyboard_navigation = False
+        clock_bounds = Rectangle.Empty
+        cached_artwork = {}
+        last_presentation = None
         controls.BackColor = transparent
         controls.TransparencyKey = transparent
+        self.pip_play_icon = "pause"
+        # The PiP controls use the same straight-line SVGs as the main interface.
+        artwork = {}
+        for name in ("play", "pause", "pip-return", "close", "pip-skip", "pip-sound", "pip-muted"):
+            svg = parse_xml(ROOT / "interface" / "icons" / (name + ".svg")).getroot()
+            paths = []
+            for shape in svg:
+                values = [float(value) for value in shape.attrib["points"].split()]
+                if shape.tag.endswith("}polygon"):
+                    values += values[:2]
+                paths.append(Array[PointF]([PointF(x, y) for x, y in zip(values[::2], values[1::2], strict=True)]))
+            artwork[name] = paths
 
-        def notify(action):
-            script = "window.dispatchEvent(new Event('cinenauta-pip-" + action + "'))"
+        def paint_focus(control, graphics):
+            if not keyboard_navigation or not control.Focused:
+                return
+            with Pen(highlight, 2) as pen:
+                y = control.Height - 2
+                graphics.DrawLine(pen, control.Width // 2 - 6, y, control.Width // 2 + 6, y)
+
+        def paint_icon(control, graphics, name, mirror=False, caption=None):
+            is_play = name in ("play", "pause")
+            hovered = control == hovered_control
+            background = (light_hover if hovered else light) if is_play else (chip_hover if hovered else chip)
+            color = charcoal if is_play else ink if control.Enabled else Color.FromArgb(150, 158, 169)
+            with SolidBrush(background) as brush:
+                diameter = min(control.Width, control.Height) - 4
+                graphics.FillEllipse(brush, (control.Width - diameter) / 2, (control.Height - diameter) / 2,
+                                     float(diameter), float(diameter))
+            size = min(24 if is_play else 19, control.Height - 8)
+            saved = graphics.Save()
+            origin_x = (control.Width - size) / 2
+            origin_y = (control.Height - size) / 2
+            graphics.TranslateTransform(origin_x, origin_y)
+            graphics.ScaleTransform(size / 24, size / 24)
+            if mirror:
+                graphics.TranslateTransform(24, 0)
+                graphics.ScaleTransform(-1, 1)
+            try:
+                with Pen(color, 2.2) as pen:
+                    pen.StartCap = pen.EndCap = LineCap.Round
+                    pen.LineJoin = LineJoin.Round
+                    for path in artwork[name]:
+                        graphics.DrawLines(pen, path)
+            finally:
+                graphics.Restore(saved)
+            if caption:
+                with StringFormat() as align, SolidBrush(color) as brush:
+                    align.Alignment = align.LineAlignment = StringAlignment.Center
+                    graphics.DrawString(caption, small_font, brush,
+                                        RectangleF(0, 0, control.Width, control.Height), align)
+            paint_focus(control, graphics)
+
+        def notify(action, value=None):
+            script = ("window.dispatchEvent(new CustomEvent('cinenauta-pip-" + action
+                      + "', {detail: " + json.dumps(value) + "}))")
             Thread(target=self.window.run_js, args=(script,), daemon=True).start()
 
         def closing(_sender, event):
@@ -1178,115 +1554,169 @@ class Desktop:
                 event.Cancel = True
                 notify("close")
 
-        def move_window():
-            cursor = Cursor.Position
-            packed = (cursor.X & 0xffff) | ((cursor.Y & 0xffff) << 16)
-            release_capture()
-            send_message(pip.Handle.ToInt64(), 0x00A1, 2, ctypes.c_int32(packed).value)  # HTCAPTION
-
-        def drag(_sender, event):
-            if event.Button == MouseButtons.Left:
-                move_window()
-
         def keyboard(_sender, event):
             if event.KeyCode == Keys.Escape:
                 notify("return")
             elif event.KeyCode == Keys.K:
                 notify("pause")
+            elif event.KeyCode in (Keys.J, Keys.L):
+                notify("skip", -10000 if event.KeyCode == Keys.J else 10000)
+            elif event.KeyCode == Keys.M:
+                notify("mute")
+            elif timeline.Focused and not event.Control and event.KeyCode in (Keys.Left, Keys.Right):
+                position = timeline_state["position"] + (-5000 if event.KeyCode == Keys.Left else 5000)
+                notify("seek", max(0, min(timeline_state["duration"], position)))
             elif event.Control and event.KeyCode in (Keys.Left, Keys.Right, Keys.Up, Keys.Down):
                 dx = -16 if event.KeyCode == Keys.Left else 16 if event.KeyCode == Keys.Right else 0
                 dy = -16 if event.KeyCode == Keys.Up else 16 if event.KeyCode == Keys.Down else 0
                 work = Screen.FromControl(pip).WorkingArea
                 if event.Shift:
-                    pip.Size = Size(max(pip.MinimumSize.Width, min(pip.Width + dx, work.Right - pip.Left)),
-                                    max(pip.MinimumSize.Height, min(pip.Height + dy, work.Bottom - pip.Top)))
+                    aspect = self.pip_aspect
+                    width, height = pip_size(aspect, pip.Width + dx + dy * aspect, work.Width, work.Height)
+                    pip.Bounds = Rectangle(min(pip.Left, work.Right - width), min(pip.Top, work.Bottom - height),
+                                           width, height)
                 else:
                     pip.Location = Point(max(work.Left, min(pip.Left + dx, work.Right - pip.Width)),
                                          max(work.Top, min(pip.Top + dy, work.Bottom - pip.Height)))
             else:
                 return
+            reveal_controls()
             event.SuppressKeyPress = True
 
         self.pip_tooltips = ToolTip()
         self.pip_buttons = []
-        for index, (glyph, action) in enumerate((("▶", "pause"), ("↗", "return"), ("×", "close"))):
+        small_font = Font("Segoe UI", 6)
+        clock_font = Font("Segoe UI", 8)
+        timeline_state = {"position": 0, "duration": 0, "preview": None, "muted": False, "label": ""}
+        bindings = (("pause", "pause", None), ("pip-return", "return", None), ("close", "close", None),
+                    ("pip-skip", "skip", -10000), ("pip-skip", "skip", 10000), ("pip-sound", "mute", None),
+                    (None, "seek", None))
+        for index, (icon, action, value) in enumerate(bindings):
             button = Button()
-            button.Text = glyph
-            button.AccessibleRole = AccessibleRole.PushButton
-            button.Font = Font("Segoe UI Symbol", 12)
-            button.Size = Size(40, 36)
-            button.Location = Point(4 if index == 0 else pip.ClientSize.Width - (105 if index == 1 else 65), 2)
-            if index:
-                button.Anchor = AnchorStyles.Top | AnchorStyles.Right
-            button.TabIndex = index
+            button.AccessibleRole = AccessibleRole.Slider if action == "seek" else AccessibleRole.PushButton
+            button.Cursor = Cursors.Hand
+            button.TabIndex = (3, 0, 1, 2, 4, 6, 5)[index]
             button.ForeColor = ink
             button.BackColor = transparent
             button.FlatStyle = FlatStyle.Flat
             button.FlatAppearance.BorderSize = 0
             button.FlatAppearance.MouseOverBackColor = transparent
             button.FlatAppearance.MouseDownBackColor = transparent
-            def paint_focus(control, event):
-                if control.Focused:
-                    event.Graphics.FillRectangle(Brushes.LightSkyBlue, 14, 31, 12, 2)
-            button.Paint += paint_focus
+            button.Paint += lambda _control, event: event.Graphics.Clear(transparent)
             def focus(control, _event):
                 # Keep the focus cue inside the control as a line, without the system frame.
                 send_message(control.Handle.ToInt64(), 0x0128, 0x00010001, 0)
-                control.Invalidate()
             button.GotFocus += focus
-            button.LostFocus += lambda control, _event: control.Invalidate()
-            button.Click += lambda _sender, _event, value=action: notify(value)
+            if action != "seek":
+                button.Click += lambda _sender, _event, command=action, detail=value: notify(command, detail)
             controls.Controls.Add(button)
             self.pip_buttons.append(button)
 
-        grip = Label()
-        grip.Text = "⠿"
-        grip.Font = Font("Segoe UI Symbol", 11)
-        grip.ForeColor = ink
-        grip.Location = Point(pip.ClientSize.Width - 134, 10)
-        grip.Size = Size(24, 26)
-        grip.Anchor = AnchorStyles.Right | AnchorStyles.Top
-        grip.Cursor = Cursors.SizeAll
-        grip.MouseDown += drag
-        controls.Controls.Add(grip)
-        resize = Label()
-        resize.Text = "◢"
-        resize.ForeColor = ink
-        resize.Location = Point(pip.ClientSize.Width - 22, 20)
-        resize.Size = Size(22, 20)
-        resize.Anchor = AnchorStyles.Bottom | AnchorStyles.Right
-        resize.Cursor = Cursors.SizeNWSE
-        resize_start = None
+        rewind, forward, audio, timeline = self.pip_buttons[3:]
 
-        def begin_resize():
-            nonlocal resize_start
-            resize_start = (Cursor.Position, pip.Size)
-            controls.Activate()
-            resize.Capture = True
+        def draw_timeline(control, graphics):
+            y = control.Height // 2
+            left, right = 6, max(7, control.Width - 6)
+            position = timeline_state["preview"]
+            if position is None:
+                position = timeline_state["position"]
+            fraction = position / max(1, timeline_state["duration"])
+            marker = left + (right - left) * min(1, max(0, fraction))
+            for color, end in ((Color.FromArgb(170, 242, 246, 250), right), (highlight, marker)):
+                with Pen(color, 2.5) as pen:
+                    pen.StartCap = pen.EndCap = LineCap.Round
+                    graphics.DrawLine(pen, float(left), float(y), float(end), float(y))
+            if control.Enabled:
+                with SolidBrush(highlight) as brush:
+                    radius = 4 if control == hovered_control or keyboard_navigation and control.Focused else 3
+                    graphics.FillEllipse(brush, float(marker - radius), float(y - radius), 2.0 * radius, 2.0 * radius)
+            paint_focus(control, graphics)
 
-        def start_resize(_control, event):
-            if event.Button == MouseButtons.Left:
-                begin_resize()
+        def draw_clock(graphics):
+            with StringFormat() as align, SolidBrush(Color.FromArgb(180, 0, 0, 0)) as shade, SolidBrush(ink) as brush:
+                align.Alignment = StringAlignment.Far
+                align.LineAlignment = StringAlignment.Center
+                box = RectangleF(0, 1, clock_bounds.Width - 1, clock_bounds.Height)
+                graphics.DrawString(timeline_state["label"], clock_font, shade, box, align)
+                box.Y = 0
+                graphics.DrawString(timeline_state["label"], clock_font, brush, box, align)
 
-        def resize_from_corner(_control, _event):
-            if resize_start is None:
+        def render_layer(index, bounds, appearance, draw):
+            signature = (bounds.Width, bounds.Height, appearance)
+            cached = cached_artwork.get(index)
+            if cached is None or cached[0] != signature:
+                # An ARGB bitmap preserves fractional coverage at the edge of each glyph.
+                with Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb) as bitmap, MemoryStream() as stream:
+                    with Graphics.FromImage(bitmap) as graphics:
+                        graphics.SmoothingMode = SmoothingMode.AntiAlias
+                        graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit
+                        draw(graphics)
+                    bitmap.Save(stream, ImageFormat.Png)
+                    cached = signature, Convert.ToBase64String(stream.ToArray())
+                cached_artwork[index] = cached
+            return index, bounds.Left, bounds.Top, cached[1]
+
+        def refresh_controls():
+            nonlocal last_presentation
+            frames = []
+            if controls_visible and pip.Visible and not clock_bounds.IsEmpty:
+                for index, (control, (name, _, step)) in enumerate(zip(self.pip_buttons, bindings, strict=True)):
+                    if control.Width <= 0 or control.Height <= 0:
+                        continue
+                    focus = keyboard_navigation and control.Focused
+                    hovered = hovered_control == control
+                    appearance = (focus, hovered, control.Enabled)
+                    if name is None:
+                        appearance += (timeline_state["position"], timeline_state["duration"], timeline_state["preview"])
+                        draw = lambda graphics: draw_timeline(control, graphics)
+                    else:
+                        if name == "pause":
+                            name = self.pip_play_icon
+                        elif name == "pip-sound" and timeline_state["muted"]:
+                            name = "pip-muted"
+                        appearance += (name,)
+                        draw = lambda graphics: paint_icon(control, graphics, name,
+                                                           mirror=step == 10000, caption="10" if step is not None else None)
+                    frames.append(render_layer(index, control.Bounds, appearance, draw))
+                frames.append(render_layer(len(bindings), clock_bounds, timeline_state["label"], draw_clock))
+            presentation = (pip.Location, frames) if frames else None
+            if last_presentation != presentation:
+                self.pip_control_input.present(frames)
+                last_presentation = presentation
+
+        def scrub_timeline(x, complete=False):
+            if not timeline.Enabled:
                 return
-            start, size = resize_start
-            current = Cursor.Position
-            work = Screen.FromControl(pip).WorkingArea
-            pip.Size = Size(max(pip.MinimumSize.Width, min(size.Width + current.X - start.X, work.Right - pip.Left)),
-                            max(pip.MinimumSize.Height, min(size.Height + current.Y - start.Y, work.Bottom - pip.Top)))
+            fraction = min(1, max(0, (x - 6) / max(1, timeline.Width - 12)))
+            position = round(timeline_state["duration"] * fraction)
+            timeline_state["preview"] = None if complete else position
+            if complete:
+                timeline_state["position"] = position
+                reveal_controls()
+                notify("seek", position)
 
-        def stop_resize(_control, _event):
-            nonlocal resize_start
-            resize_start = None
+        timeline.MouseDown += lambda _sender, event: scrub_timeline(event.X)
+        timeline.MouseMove += lambda _sender, event: scrub_timeline(event.X) if timeline_state["preview"] is not None else None
+        timeline.MouseUp += lambda _sender, event: scrub_timeline(event.X, True)
+        def preview_keys(control, event):
+            nonlocal keyboard_navigation
+            if event.KeyCode == Keys.Tab:
+                keyboard_navigation = True
+                reveal_controls()
+            elif control == timeline and event.KeyCode in (Keys.Left, Keys.Right):
+                event.IsInputKey = True
+        for button in self.pip_buttons:
+            button.PreviewKeyDown += preview_keys
+        timeline.Enabled = rewind.Enabled = forward.Enabled = False
 
-        resize.MouseDown += start_resize
-        resize.MouseMove += resize_from_corner
-        resize.MouseCaptureChanged += stop_resize
-        resize.MouseUp += stop_resize
-        controls.Controls.Add(resize)
-        self.pip_grip, self.pip_resize = grip, resize
+        def update_timeline(position, duration, seekable, muted, time_label):
+            timeline_state.update(position=position, duration=duration, muted=muted, label=time_label)
+            timeline.Enabled = rewind.Enabled = forward.Enabled = bool(seekable and duration)
+            if timeline.AccessibleDescription != time_label:
+                timeline.AccessibleDescription = time_label
+
+        self.update_pip_timeline = update_timeline
+
         pip.Controls.Add(surface)
         pip.FormClosing += closing
         pip.KeyDown += keyboard
@@ -1295,30 +1725,203 @@ class Desktop:
         self.pip_surface = surface
         self.pip_controls = controls
 
-        def click_control(x, y):
-            row_top = pip.ClientSize.Height - controls.ClientSize.Height
-            point = Point(x, y - row_top)
-            for button in self.pip_buttons:
-                if button.Bounds.Contains(point):
-                    button.PerformClick()
-                    return
-            if grip.Bounds.Contains(point):
-                move_window()
-            elif resize.Bounds.Contains(point):
-                begin_resize()
+        def set_controls_visible(visible):
+            nonlocal controls_visible
+            if controls_visible == visible:
+                return
+            controls_visible = visible
+            self.pip_tooltips.Active = visible
+            refresh_controls()
 
-        self.pip_control_input = VideoOverlay(pip.Handle.ToInt64(), click_control)
+        def reveal_controls():
+            nonlocal last_activity
+            last_activity = monotonic()
+            set_controls_visible(True)
+
+        def control_at(x, y):
+            if not controls_visible:
+                return None
+            point = Point(x, y)
+            return next((control for control in self.pip_buttons
+                         if control.Enabled and control.Bounds.Contains(point)), None)
+
+        def edges_at(x, y):
+            inset = max(7, round(7 * pip.DeviceDpi / 96))
+            width, height = pip.ClientSize.Width, pip.ClientSize.Height
+            horizontal = -1 if x < inset else 1 if x >= width - inset else 0
+            vertical = -1 if y < inset else 1 if y >= height - inset else 0
+            return horizontal, vertical
+
+        def cursor_at(x, y):
+            horizontal, vertical = edges_at(x, y)
+            if horizontal and vertical:
+                return "resize-nwse" if horizontal == vertical else "resize-nesw"
+            if horizontal:
+                return "resize-x"
+            if vertical:
+                return "resize-y"
+            return "move" if dragging else "hand" if control_at(x, y) else "arrow"
+
+        gesture = None
+        dragging = False
+
+        def gesture_input(action, x, y):
+            nonlocal gesture, dragging
+            if action == "down":
+                controls.Activate()
+                edges = edges_at(x, y)
+                button = control_at(x, y) if edges == (0, 0) else None
+                leave_keyboard_navigation()
+                reveal_controls()
+                gesture = (pip.PointToScreen(Point(x, y)), pip.Bounds, edges, button)
+                if button == timeline:
+                    scrub_timeline(x - timeline.Left)
+                dragging = False
+                return
+            if gesture is None:
+                return
+            if action == "cancel":
+                gesture = None
+                dragging = False
+                timeline_state["preview"] = None
+                return
+            start, box, (horizontal, vertical), button = gesture
+            if button == timeline:
+                scrub_timeline(x - timeline.Left, action == "up")
+                if action == "up":
+                    gesture = None
+                return
+            cursor = pip.PointToScreen(Point(x, y))
+            dx, dy = cursor.X - start.X, cursor.Y - start.Y
+            threshold = SystemInformation.DragSize
+            dragging |= abs(dx) >= max(3, threshold.Width // 2) or abs(dy) >= max(3, threshold.Height // 2)
+            if dragging and button is None:
+                if horizontal or vertical:
+                    work = Screen.FromRectangle(box).WorkingArea
+                    pip.Bounds = Rectangle(*resize_pip((box.X, box.Y, box.Width, box.Height),
+                                                       (work.X, work.Y, work.Width, work.Height),
+                                                       self.pip_aspect, (horizontal, vertical), dx, dy))
+                else:
+                    work = Screen.FromPoint(cursor).WorkingArea
+                    pip.Location = Point(max(work.Left, min(box.Left + dx, work.Right - box.Width)),
+                                         max(work.Top, min(box.Top + dy, work.Bottom - box.Height)))
+            if action == "up":
+                reveal_controls()
+                if not dragging and not horizontal and not vertical:
+                    if button is None:
+                        notify("pause")
+                    elif button == control_at(x, y):
+                        button.PerformClick()
+                gesture = None
+                dragging = False
+
+        self.pip_control_input = VideoOverlay(pip.Handle.ToInt64(), cursor_at=cursor_at, on_gesture=gesture_input)
+        hover_timer = Timer()
+        hover_timer.Interval = 30
+
+        def update_hover(_sender, _event):
+            nonlocal pointer_position, hovered_control, tooltip_at
+            if gesture is not None:
+                pointer = self.pip_control_input.pointer(captured=True)
+                if pointer:
+                    gesture_input("move" if pointer[2] else "up", *pointer[:2])
+                    if not pointer[2]:
+                        self.pip_control_input.release_input()
+            # Check the PiP bounds even when a different PiP layer is under the cursor.
+            pointer = self.pip_control_input.pointer(captured=True)
+            position = (pointer[:2] if pointer and 0 <= pointer[0] < pip.ClientSize.Width
+                        and 0 <= pointer[1] < pip.ClientSize.Height else None)
+            if position != pointer_position:
+                pointer_position = position
+                if position is not None:
+                    leave_keyboard_navigation()
+                    reveal_controls()
+                elif gesture is None and not keyboard_navigation:
+                    set_controls_visible(False)
+            if (gesture is None and not (pointer and pointer[2]) and not keyboard_navigation
+                    and monotonic() - last_activity >= 1.0):
+                set_controls_visible(False)
+            hovered = control_at(*position) if position else None
+            if hovered != hovered_control:
+                hovered_control = hovered
+                self.pip_tooltips.Hide(controls)
+                tooltip_at = monotonic() + .45 if hovered is not None and hovered != timeline else None
+            if tooltip_at is not None and monotonic() >= tooltip_at:
+                tooltip_at = None
+                x = max(4, min(hovered.Left, pip.ClientSize.Width - 126))
+                y = hovered.Bottom + 4 if hovered.Top < 40 else hovered.Top - 24
+                self.pip_tooltips.Show(hovered.AccessibleName, controls, x, y, 550)
+            refresh_controls()
+            self.pip_control_input.sync_cursor()
+
+        def toggle_hover_timer(_sender, _event):
+            nonlocal pointer_position, keyboard_navigation
+            if pip.Visible:
+                reveal_controls()
+                hover_timer.Start()
+            else:
+                hover_timer.Stop()
+                gesture_input("cancel", 0, 0)
+                pointer_position = None
+                keyboard_navigation = False
+                set_controls_visible(False)
+
+        def leave_keyboard_navigation(*_):
+            nonlocal keyboard_navigation
+            keyboard_navigation = False
+
+        hover_timer.Tick += update_hover
+        controls.Deactivate += leave_keyboard_navigation
+        pip.VisibleChanged += toggle_hover_timer
+        pip.Disposed += lambda _sender, _event: hover_timer.Dispose()
+
+        def dispose_fonts(_sender, _event):
+            small_font.Dispose()
+            clock_font.Dispose()
+
+        controls.Disposed += dispose_fonts
 
         def position_controls(*_):
+            nonlocal clock_bounds
+            controls.ClientSize = pip.ClientSize
+            width, height = pip.ClientSize.Width, pip.ClientSize.Height
+            play, restore, close = self.pip_buttons[:3]
+            inset = max(9, round(8 * pip.DeviceDpi / 96))
+            top_size = 28 if height < 170 else 34
+            play_size = 36 if height < 170 else 46
+            skip_size = 30 if height < 170 else 34
+            gap = 6
+            center_x = width // 2
+            center_y = height // 2
+            play_left = center_x - play_size // 2
+            play.SetBounds(play_left, center_y - play_size // 2, play_size, play_size)
+            rewind.SetBounds(play_left - gap - skip_size, center_y - skip_size // 2, skip_size, skip_size)
+            forward.SetBounds(play_left + play_size + gap, center_y - skip_size // 2, skip_size, skip_size)
+            close.SetBounds(width - inset - top_size, inset, top_size, top_size)
+            restore.SetBounds(close.Left - gap - top_size, inset, top_size, top_size)
+            audio.SetBounds(inset, height - inset - 26, 26, 26)
+            clock_width = 75 if width < 265 else 90
+            clock_bounds = Rectangle(width - inset - clock_width, audio.Top, clock_width, audio.Height)
+            timeline.SetBounds(audio.Right + 3, audio.Top, max(1, clock_bounds.Left - audio.Right - 6), audio.Height)
             if not pip.Visible:
                 return
-            y = pip.ClientSize.Height - controls.ClientSize.Height
-            controls.ClientSize = Size(pip.ClientSize.Width, controls.ClientSize.Height)
-            controls.Location = pip.PointToScreen(Point(0, y))
-            self.pip_control_input.place_input((0, y, pip.ClientSize.Width, controls.ClientSize.Height))
+            controls.Location = pip.PointToScreen(Point(0, 0))
+            self.pip_control_input.place_input((0, 0, pip.ClientSize.Width, pip.ClientSize.Height))
             controls.BringToFront()
+            refresh_controls()
 
         self.position_pip_controls = position_controls
+
+        def fit_aspect(aspect):
+            area = Screen.FromRectangle(pip.Bounds).WorkingArea
+            preferred = min(416, round(300 * aspect)) if self.pip_aspect != aspect else pip.Width
+            width, height = pip_size(aspect, preferred, area.Width, area.Height)
+            self.pip_aspect = aspect
+            pip.Bounds = Rectangle(max(area.Left, min(pip.Right - width, area.Right - width)),
+                                   max(area.Top, min(pip.Bottom - height, area.Bottom - height)), width, height)
+            position_controls()
+
+        self.fit_pip_aspect = fit_aspect
         pip.LocationChanged += position_controls
         pip.ClientSizeChanged += position_controls
 
@@ -1377,8 +1980,9 @@ class Desktop:
     def _bind(self, window):
         self.window = window
         window.expose(self.restore, self.connect, self.catalog, self.details, self.favorite,
-                      self.set_language, self.guide, self.home_guide, self.play, self.open_file, self.open_link, self.stop,
+                      self.set_language, self.guide, self.guide_overview, self.home_guide, self.play, self.open_file, self.open_link, self.stop,
                       self.status, self.pause, self.seek, self.set_volume, self.tracks, self.set_track, self.retry_playback,
+                      self.set_playback_preferences, self.open_subtitle, self.adjust_track_delay,
                       self.fullscreen, self.set_vod_fullscreen, self.set_vod_pip, self.update_pip_playback, self.place_video,
                       self.video_pointer, self.present_video_overlay, self.highlight_accent, self.refresh_home_catalogs,
                       self.home_trending, self.mark_watched, self.mark_episode_watched, self.set_auto_watched, self.search_cast,
@@ -1435,6 +2039,7 @@ class Desktop:
             self.worker.submit(finish_player).result()
         finally:
             self.worker.shutdown(wait=False, cancel_futures=True)
+            self.playback_network.shutdown(wait=False, cancel_futures=True)
             self.finalized = True
             from System import Action
 

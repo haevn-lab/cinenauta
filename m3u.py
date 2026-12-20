@@ -1,9 +1,15 @@
 """Read user-supplied M3U catalogs and direct HLS playlists."""
 from hashlib import sha256
+from datetime import datetime, timezone
+from gzip import GzipFile
+from io import BytesIO
 from pathlib import Path
 import re
+from threading import Lock
+from time import time
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
+from xml.etree.ElementTree import ParseError, iterparse
 
 from xtream import Channel, Title, numeric_id, positive_number
 
@@ -29,7 +35,7 @@ def split_info(line):
 
 
 class M3U:
-    def __init__(self, mode, location):
+    def __init__(self, mode, location, guide_url=""):
         if mode not in ("url", "file") or not isinstance(location, str) or not location:
             raise ValueError("Informe uma lista M3U válida.")
         if mode == "url" and not http_url(location):
@@ -41,9 +47,21 @@ class M3U:
         self.media = {}
         self.episodes = {}
         self.synopses = {}
+        self.explicit_guide = guide_url.strip()
+        if self.explicit_guide and not http_url(self.explicit_guide):
+            raise ValueError("Informe uma URL HTTP ou HTTPS para o guia XMLTV.")
+        self.guide_location = self.explicit_guide
+        self.guide_ids = {}
+        self.schedule = {}
+        self.guide_until = 0
+        self.guide_lock = Lock()
 
-    def load(self):
-        if self.mode == "file":
+    def load(self, snapshot=None):
+        if snapshot:
+            data, base = snapshot
+            if self.mode == "file":
+                base = Path(base)
+        elif self.mode == "file":
             with Path(self.location).open("rb") as file:
                 data = file.read(MAX_BYTES + 1)
             base = Path(self.location).resolve()
@@ -65,6 +83,17 @@ class M3U:
         if text.lstrip().startswith("<"):
             raise ValueError("O endereço retornou uma página, em vez de uma lista M3U.")
         has_header = text.lstrip().upper().startswith("#EXTM3U")
+        if has_header and not self.guide_location:
+            header = dict(ATTRIBUTE.findall(text.lstrip().splitlines()[0]))
+            for part in (header.get("x-tvg-url") or header.get("url-tvg") or "").split(","):
+                candidate = part.strip()
+                if not candidate:
+                    continue
+                if isinstance(base, str):
+                    candidate = urljoin(base, candidate)
+                if http_url(candidate):
+                    self.guide_location = candidate
+                    break
         attrs, name = {}, ""
         for raw in lines:
             line = raw.strip()
@@ -103,6 +132,8 @@ class M3U:
             attrs, name = {}, ""
         if not self.media:
             raise ValueError("A lista não contém endereços de mídia compatíveis.")
+        if self.mode == "url":
+            self.snapshot = (data, str(base))
 
     def _add(self, section, name, category, source, local, attrs, episode):
         identifier = sha256(f"{section}\0{name}\0{source}".encode()).hexdigest()[:24]
@@ -111,6 +142,7 @@ class M3U:
         self.media[identifier] = source, local
         if section == TV:
             self.groups[TV].append(Channel(name, category, identifier, attrs.get("tvg-logo", "")))
+            self.guide_ids[identifier] = (attrs.get("tvg-id", "").strip(), attrs.get("tvg-name") or name)
             return
         cover = attrs.get("tvg-logo", "")
         self.synopses[identifier] = attrs.get("tvg-description") or attrs.get("description") or ""
@@ -144,6 +176,74 @@ class M3U:
     def title_details(self, section, title):
         episodes = self.episodes.get(title.stream_id, [])
         return {"plot": self.synopses.get(title.stream_id)}, [entry[2] for entry in sorted(episodes, key=lambda item: item[:2])]
+
+    def guide_programs(self, identifier, limit):
+        keys = self.guide_ids.get(identifier)
+        if not self.guide_location or not keys:
+            return []
+        with self.guide_lock:
+            now = time()
+            if self.guide_until < now:
+                self.guide_until = now + 60
+                try:
+                    self.schedule = self._load_guide(now)
+                    self.guide_until = now + 900
+                except (OSError, EOFError, ValueError, ParseError):
+                    pass
+            return [item for item in self.schedule.get(identifier, []) if item["end"] > now][:limit]
+
+    def _load_guide(self, now):
+        with urlopen(Request(self.guide_location, headers={"User-Agent": "Cinenauta"}), timeout=8) as response:
+            data = response.read(MAX_BYTES + 1)
+        if data.startswith(b"\x1f\x8b"):
+            with GzipFile(fileobj=BytesIO(data)) as archive:
+                data = archive.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            return {}
+        by_id, by_name, programs = {}, {}, {}
+        ids = {identifier for identifier, _ in self.guide_ids.values() if identifier}
+        names = {name.casefold() for _, name in self.guide_ids.values()}
+        names_by_channel = {}
+        stream = iterparse(BytesIO(data), ("start", "end"))
+        _, root = next(stream)
+        for event, node in stream:
+            if event != "end":
+                continue
+            if node.tag == "channel":
+                channel = node.get("id")
+                for alias in node.findall("display-name"):
+                    name = (alias.text or "").strip().casefold()
+                    if name in names:
+                        names_by_channel.setdefault(channel, set()).add(name)
+                root.remove(node)
+            elif node.tag == "programme":
+                channel = node.get("channel")
+                if channel in ids or channel in names_by_channel:
+                    start = self._xmltv_time(node.get("start", ""))
+                    end = self._xmltv_time(node.get("stop", ""))
+                    title = (node.findtext("title") or "").strip()
+                    if title and start is not None and end is not None and end > max(now, start) and start < now+86400:
+                        programs.setdefault(channel, []).append({"title": title, "start": start, "end": end})
+                root.remove(node)
+        for channel, items in programs.items():
+            items.sort(key=lambda item: item["start"])
+            by_id[channel] = items
+            for name in names_by_channel.get(channel, ()):
+                by_name.setdefault(name, items)
+        return {key: by_id.get(channel) or by_name.get(name.casefold(), [])
+                for key, (channel, name) in self.guide_ids.items()}
+
+    @staticmethod
+    def _xmltv_time(value):
+        parts = value.split()
+        if not parts:
+            return None
+        try:
+            if len(parts) > 1:
+                return datetime.strptime(" ".join(parts[:2]), "%Y%m%d%H%M%S %z").timestamp()
+            return datetime.strptime(parts[0], "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            return None
 
     def request(self, action, **params):
         return {}

@@ -32,6 +32,7 @@ O tour apresenta o catálogo e a **Minha lista** e abre **Adicionar fonte** ao t
 
 - **Xtream Codes** pede servidor, usuário e senha. Use HTTPS quando seu provedor oferecer.
 - **Lista M3U** aceita um link HTTP(S) ou um arquivo `.m3u` ou `.m3u8`.
+- Para guias M3U, informe uma URL **XMLTV** ou use uma lista que declare a URL do guia no cabeçalho. Em **TV ao vivo**, o ícone do guia mostra os próximos programas e uma grade de horários.
 - Dê um **nome** a cada fonte e deixe **Lembrar neste computador** marcado para guardar várias listas. Na aba **Fontes**, você pode alternar entre elas, renomeá-las, removê-las e atualizar a fonte ativa.
 - Para assistir sem configurar uma lista, use **Abrir vídeo → Deste PC** ou **Por link**.
 
@@ -48,6 +49,7 @@ Para atualizar, feche o app e execute o novo **Windows-Setup.exe**. O instalador
 - Clique no vídeo para pausar ou continuar. Dê dois cliques para alternar a tela cheia.
 - Em filmes e séries, use **K** para pausar ou continuar, **J** e **L** para voltar ou avançar 10 segundos, **M** para silenciar e **F** para alternar a tela cheia.
 - Em **Configurações → Reprodução**, ajuste o volume inicial, o formato preferido de TV e a marcação automática de assistidos.
+- No menu de áudio e legendas do Player, abra uma legenda externa e ajuste a sincronização das faixas. Em **Reprodução**, escolha idiomas preferidos e o limite de créditos de filmes.
 - Em **Configurações → Desempenho**, desligue as animações, a rotação dos destaques ou ligue o **Modo leve**.
 
 ## Dados locais e metadados

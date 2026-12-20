@@ -69,6 +69,11 @@ class WatchHistory:
                     account TEXT, section TEXT, title TEXT, name TEXT NOT NULL, position INTEGER NOT NULL,
                     PRIMARY KEY (account, section, title)
                 );
+                CREATE TABLE IF NOT EXISTS catalog_cache (
+                    account TEXT NOT NULL, section TEXT NOT NULL, saved INTEGER NOT NULL, entries TEXT NOT NULL,
+                    PRIMARY KEY (account, section)
+                );
+                CREATE INDEX IF NOT EXISTS progress_watch_order ON progress (account, section, watched_at DESC);
             """)
             database.execute("BEGIN IMMEDIATE")
             folder_columns = {row[1] for row in database.execute("PRAGMA table_info(watch_folders)")}
@@ -90,6 +95,25 @@ class WatchHistory:
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=1)
+
+    def cached_catalogs(self, account):
+        with closing(self.connect()) as database:
+            return {section: json.loads(entries) for section, entries in database.execute(
+                "SELECT section, entries FROM catalog_cache WHERE account=? AND saved>=?",
+                (account, int(time.time()) - 30*86400))}
+
+    def save_catalog(self, account, section, entries):
+        snapshot = json.dumps(entries, ensure_ascii=False, separators=(",", ":"))
+        if len(snapshot.encode("utf-8")) > 16*1024*1024:
+            return
+        with closing(self.connect()) as database, database:
+            database.execute("INSERT OR REPLACE INTO catalog_cache VALUES (?, ?, ?, ?)",
+                             (account, section, int(time.time()), snapshot))
+            database.execute("DELETE FROM catalog_cache WHERE saved<?", (int(time.time()) - 30*86400,))
+
+    def forget_catalog(self, account):
+        with closing(self.connect()) as database, database:
+            database.execute("DELETE FROM catalog_cache WHERE account=?", (account,))
 
     def snapshot(self, account, section):
         with closing(self.connect()) as database:
@@ -302,12 +326,19 @@ class WatchSession:
 
     completed: bool = False
     credits_start: int = -1
+    seek_quiet_until: float = 0
 
-    def at_credits(self):
-        if self.duration <= 0:
+    def at_credits(self, movie_minutes=None):
+        if self.duration <= 0 or time.monotonic() < self.seek_quiet_until:
             return False
-        allowance = 600000 if self.section == "Filmes" else 90000
-        threshold = self.credits_start if self.credits_start > 0 else self.duration - min(allowance, self.duration // 20)
+        if self.credits_start > 0:
+            return self.position >= self.credits_start
+        if self.section == "Filmes" and movie_minutes is not None:
+            allowance = min(movie_minutes * 60000, self.duration // 4)
+        else:
+            limit = 600000 if self.section == "Filmes" else 90000
+            allowance = min(limit, self.duration // 20)
+        threshold = self.duration - allowance
         return self.position >= threshold
 
     def sample(self, player, state):

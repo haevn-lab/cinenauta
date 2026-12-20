@@ -67,6 +67,8 @@ window.CinenautaLocales = (() => {
     "Adicionados recentemente":["Recently added","Añadidos recientemente","Ajouts récents","Kürzlich hinzugefügt","Aggiunti di recente"],
     "Restaurar seções padrão":["Restore default sections","Restaurar secciones predeterminadas","Rétablir les sections par défaut","Standardbereiche wiederherstellen","Ripristina sezioni predefinite"],
     "Volume inicial":["Initial volume","Volumen inicial","Volume initial","Startlautstärke","Volume iniziale"],
+    "Ao clicar fora do player":["When clicking outside the player","Al hacer clic fuera del reproductor","Au clic en dehors du lecteur","Beim Klicken außerhalb des Players","Al clic fuori dal lettore"],
+    "Fechar o vídeo":["Close video","Cerrar el vídeo","Fermer la vidéo","Video schließen","Chiudi il video"],
     "Usado ao abrir um vídeo ou canal.":["Used when opening a video or channel.","Se aplica al abrir un vídeo o canal.","Appliqué à l’ouverture d’une vidéo ou d’une chaîne.","Beim Öffnen eines Videos oder Senders.","Usato all’apertura di un video o canale."],
     "Formato preferido de TV":["Preferred TV format","Formato de TV preferido","Format TV préféré","Bevorzugtes TV-Format","Formato TV preferito"],
     "Automático":["Automatic","Automático","Automatique","Automatisch","Automatico"],
@@ -204,6 +206,7 @@ Não foi possível abrir a janela flutuante.|Couldn’t open picture-in-picture.
 Fonte salva|Saved source|Fuente guardada|Source enregistrée|Gespeicherte Quelle|Fonte salvata
 Não foi possível restaurar a fonte. Tente abri-la em Configurações → Fontes.|Couldn’t restore the source. Try opening it in Settings → Sources.|No se pudo restaurar la fuente. Ábrela en Ajustes → Fuentes.|Impossible de restaurer la source. Ouvrez-la dans Paramètres → Sources.|Quelle konnte nicht wiederhergestellt werden. Öffne sie unter Einstellungen → Quellen.|Impossibile ripristinare la fonte. Aprila in Impostazioni → Fonti.
 Mover janela (Ctrl + setas)|Move window (Ctrl + arrow keys)|Mover ventana (Ctrl + flechas)|Déplacer la fenêtre (Ctrl + flèches)|Fenster verschieben (Strg + Pfeiltasten)|Sposta finestra (Ctrl + frecce)
+Ir para o conteúdo|Skip to content|Saltar al contenido|Aller au contenu|Zum Inhalt springen|Vai al contenuto
 Redimensionar janela (Ctrl + Shift + setas)|Resize window (Ctrl + Shift + arrow keys)|Cambiar tamaño (Ctrl + Mayús + flechas)|Redimensionner (Ctrl + Maj + flèches)|Größe ändern (Strg + Umschalt + Pfeiltasten)|Ridimensiona (Ctrl + Maiusc + frecce)
 Não há faixas disponíveis|No tracks available|No hay pistas disponibles|Aucune piste disponible|Keine Spuren verfügbar|Nessuna traccia disponibile
 Desativar legendas|Turn subtitles off|Desactivar subtítulos|Désactiver les sous-titres|Untertitel ausschalten|Disattiva sottotitoli
@@ -356,6 +359,44 @@ Instale o VLC 3 de 64 bits para reproduzir vídeos.|Install 64-bit VLC 3 to play
 O VLC não conseguiu iniciar.|VLC couldn’t start.|VLC no pudo iniciarse.|VLC n’a pas pu démarrer.|VLC konnte nicht gestartet werden.|Impossibile avviare VLC.
 O VLC não conseguiu criar o player.|VLC couldn’t create the player.|VLC no pudo crear el reproductor.|VLC n’a pas pu créer le lecteur.|VLC konnte keinen Player erstellen.|VLC non ha potuto creare il lettore.
 Não foi possível abrir a mídia.|Couldn’t open the media.|No se pudo abrir el archivo multimedia.|Impossible d’ouvrir le média.|Medium konnte nicht geöffnet werden.|Impossibile aprire il contenuto multimediale.
+Carregando mais vídeo…|Buffering…|Cargando más vídeo…|Mise en mémoire tampon…|Video wird gepuffert…|Buffering…
+Reconectando à transmissão…|Reconnecting to the stream…|Reconectando a la emisión…|Reconnexion au direct…|Verbindung zum Stream wird wiederhergestellt…|Riconnessione alla trasmissione…
+Ações do título|Title actions|Acciones del título|Actions du titre|Titelaktionen|Azioni del titolo
+Mover para pasta|Move to folder|Mover a carpeta|Déplacer vers un dossier|In Ordner verschieben|Sposta nella cartella
+Mover|Move|Mover|Déplacer|Verschieben|Sposta
+Reordenar|Reorder|Reordenar|Réorganiser|Neu anordnen|Riordina
+Antes do anterior|Before previous|Antes del anterior|Avant le titre précédent|Vor den vorherigen Titel|Prima del precedente
+Depois do próximo|After next|Después del siguiente|Après le titre suivant|Nach dem nächsten Titel|Dopo il successivo
+No início|At the beginning|Al principio|Au début|An den Anfang|All’inizio
+No fim|At the end|Al final|À la fin|Ans Ende|Alla fine
+Aplicar|Apply|Aplicar|Appliquer|Anwenden|Applica
+Selecionar título|Select title|Seleccionar título|Sélectionner le titre|Titel auswählen|Seleziona titolo
+Desmarcar título|Deselect title|Deseleccionar título|Désélectionner le titre|Titel abwählen|Deseleziona titolo
+Guia de programação|TV guide|Guía de programación|Programme TV|TV-Programm|Guida TV
+Guia XMLTV (opcional)|XMLTV guide (optional)|Guía XMLTV (opcional)|Guide XMLTV (facultatif)|XMLTV-Programm (optional)|Guida XMLTV (facoltativa)
+Informe uma URL HTTP ou HTTPS para o guia XMLTV.|Enter an HTTP or HTTPS URL for the XMLTV guide.|Introduce una URL HTTP o HTTPS para la guía XMLTV.|Saisissez une URL HTTP ou HTTPS pour le guide XMLTV.|Gib eine HTTP- oder HTTPS-Adresse für das XMLTV-Programm ein.|Inserisci un URL HTTP o HTTPS per la guida XMLTV.
+Concluir filme perto do fim|Mark movies complete early|Completar películas cerca del final|Marquer les films comme vus avant la fin|Filme kurz vor dem Ende abschließen|Completa i film vicino alla fine
+Créditos ou fim|Credits or end|Créditos o final|Générique ou fin|Abspann oder Ende|Titoli di coda o fine
+Até 2 min antes|Up to 2 min early|Hasta 2 min antes|Jusqu’à 2 min avant la fin|Bis zu 2 Min. vorher|Fino a 2 min prima
+Até 5 min antes|Up to 5 min early|Hasta 5 min antes|Jusqu’à 5 min avant la fin|Bis zu 5 Min. vorher|Fino a 5 min prima
+Até 10 min antes|Up to 10 min early|Hasta 10 min antes|Jusqu’à 10 min avant la fin|Bis zu 10 Min. vorher|Fino a 10 min prima
+Áudio preferido|Preferred audio|Audio preferido|Audio préféré|Bevorzugte Audiosprache|Audio preferito
+Legenda preferida|Preferred subtitles|Subtítulos preferidos|Sous-titres préférés|Bevorzugte Untertitelsprache|Sottotitoli preferiti
+Abrir legenda externa|Open external subtitles|Abrir subtítulos externos|Ouvrir des sous-titres externes|Externe Untertitel öffnen|Apri sottotitoli esterni
+Atraso do áudio|Audio delay|Retraso de audio|Décalage audio|Audioverzögerung|Ritardo audio
+Atraso da legenda|Subtitle delay|Retraso de subtítulos|Décalage des sous-titres|Untertitelverzögerung|Ritardo sottotitoli
+Aumentar atraso|Increase delay|Aumentar retraso|Augmenter le décalage|Verzögerung erhöhen|Aumenta ritardo
+Diminuir atraso|Decrease delay|Reducir retraso|Réduire le décalage|Verzögerung verringern|Riduci ritardo
+Legenda adicionada.|Subtitles added.|Subtítulos añadidos.|Sous-titres ajoutés.|Untertitel hinzugefügt.|Sottotitoli aggiunti.
+Não foi possível abrir a legenda.|Couldn’t open subtitles.|No se pudieron abrir los subtítulos.|Impossible d’ouvrir les sous-titres.|Untertitel konnten nicht geöffnet werden.|Impossibile aprire i sottotitoli.
+Ver mais títulos em andamento|See more titles in progress|Ver más títulos en curso|Voir plus de titres en cours|Weitere begonnene Titel ansehen|Vedi altri titoli in corso
+Ver mais adicionados recentemente|See more recent additions|Ver más añadidos recientemente|Voir plus d’ajouts récents|Weitere kürzlich hinzugefügte Titel|Vedi altri titoli aggiunti di recente
+Canal|Channel|Canal|Chaîne|Sender|Canale
+Grade de horários|Schedule grid|Parrilla de horarios|Grille horaire|Programmübersicht|Palinsesto
+Usando a última cópia local do TMDB.|Using the last local TMDB copy.|Usando la última copia local de TMDB.|Utilisation de la dernière copie locale de TMDB.|Die letzte lokale TMDB-Kopie wird verwendet.|Uso dell’ultima copia locale di TMDB.
+Usando o catálogo incluído no aplicativo.|Using the catalog bundled with the app.|Usando el catálogo incluido en la aplicación.|Utilisation du catalogue inclus dans l’application.|Der mitgelieferte Katalog wird verwendet.|Uso del catalogo incluso nell’app.
+Início em {value} s|Started in {value} s|Inicio en {value} s|Démarrage en {value} s|Start nach {value} s|Avvio in {value} s
+Pausas de carregamento: {value}|Buffering events: {value}|Pausas de carga: {value}|Mises en mémoire tampon : {value}|Puffervorgänge: {value}|Pause di buffering: {value}
 `.trim().split("\n").map(line=>{
     const [key,...values]=line.split("|");
     return [key,values];

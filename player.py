@@ -28,6 +28,16 @@ class Chapter(c.Structure):
     _fields_ = [("offset", c.c_int64), ("duration", c.c_int64), ("name", c.c_char_p)]
 
 
+class VideoTrack(c.Structure):
+    _fields_ = [(name, c.c_uint) for name in
+                ("height", "width", "sar_num", "sar_den", "frame_rate_num", "frame_rate_den", "orientation")]
+
+
+class MediaTrack(c.Structure):
+    _fields_ = [("codec", c.c_uint32), ("original_codec", c.c_uint32), ("id", c.c_int), ("type", c.c_int),
+                ("profile", c.c_int), ("level", c.c_int), ("video", c.POINTER(VideoTrack))]
+
+
 class Player:
     def __init__(self, hwnd):
         candidates = [os.environ.get("IPTV_VLC_DIR"), str(Path(__file__).parent / "runtime" / "vlc")]
@@ -50,6 +60,7 @@ class Player:
         ptr, integer, string = c.c_void_p, c.c_int, c.c_char_p
         tracks = c.POINTER(Track)
         chapters = c.POINTER(c.POINTER(Chapter))
+        media_tracks = c.POINTER(c.POINTER(MediaTrack))
         signatures = {
             "media_player_get_full_chapter_descriptions": (integer, ptr, integer, c.POINTER(chapters)),
             "chapter_descriptions_release": (None, chapters, c.c_uint),
@@ -62,8 +73,12 @@ class Player:
             "media_new_location": (ptr, ptr, string),
             "media_release": (None, ptr),
             "media_player_set_media": (None, ptr, ptr),
+            "media_player_get_media": (ptr, ptr),
+            "media_tracks_get": (c.c_uint, ptr, c.POINTER(media_tracks)),
+            "media_tracks_release": (None, media_tracks, c.c_uint),
             "media_player_play": (integer, ptr),
             "media_player_pause": (None, ptr),
+            "media_player_set_pause": (None, ptr, integer),
             "media_player_stop": (None, ptr),
             "media_player_get_state": (integer, ptr),
             "media_player_get_time": (c.c_int64, ptr),
@@ -73,12 +88,18 @@ class Player:
             "audio_set_volume": (integer, ptr, integer),
             "video_set_mouse_input": (None, ptr, c.c_uint),
             "video_set_key_input": (None, ptr, c.c_uint),
+            "video_get_track": (integer, ptr),
             "audio_get_track_description": (tracks, ptr),
             "audio_get_track": (integer, ptr),
             "audio_set_track": (integer, ptr, integer),
+            "audio_get_delay": (c.c_int64, ptr),
+            "audio_set_delay": (integer, ptr, c.c_int64),
             "video_get_spu_description": (tracks, ptr),
             "video_get_spu": (integer, ptr),
             "video_set_spu": (integer, ptr, integer),
+            "video_get_spu_delay": (c.c_int64, ptr),
+            "video_set_spu_delay": (integer, ptr, c.c_int64),
+            "media_player_add_slave": (integer, ptr, integer, string, c.c_bool),
             "track_description_list_release": (None, tracks),
         }
         for name, (result, *arguments) in signatures.items():
@@ -126,6 +147,39 @@ class Player:
         finally:
             self.chapter_descriptions_release(chapters, count)
         return 0
+
+    def video_aspect(self):
+        media = self.media_player_get_media(self.handle)
+        if not media:
+            return None
+        tracks = c.POINTER(c.POINTER(MediaTrack))()
+        try:
+            count = self.media_tracks_get(media, c.byref(tracks))
+            active = self.video_get_track(self.handle)
+            fallback = None
+            try:
+                for index in range(count):
+                    track = tracks[index].contents
+                    if track.type != 1 or not track.video:  # libvlc_track_video
+                        continue
+                    video = track.video.contents
+                    if not video.width or not video.height:
+                        continue
+                    aspect = video.width / video.height
+                    if video.sar_num and video.sar_den:
+                        aspect *= video.sar_num / video.sar_den
+                    if 4 <= video.orientation <= 7:  # Transposed image axes.
+                        aspect = 1 / aspect
+                    if track.id == active:
+                        return aspect
+                    if fallback is None:
+                        fallback = aspect
+                return fallback
+            finally:
+                if tracks:
+                    self.media_tracks_release(tracks, count)
+        finally:
+            self.media_release(media)
 
     def tracks(self, subtitles=False):
         get_tracks = self.video_get_spu_description if subtitles else self.audio_get_track_description

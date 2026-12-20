@@ -5,8 +5,10 @@ import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import time
+import zlib
 
-from m3u import M3U
+from m3u import MAX_BYTES, M3U
 from watch_history import account_key
 from xtream import Xtream
 
@@ -36,6 +38,19 @@ def protect(data, *, decrypt=False):
         kernel32.LocalFree(result.data)
 
 
+def write_protected(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            temporary = Path(file.name)
+            file.write(protect(data))
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 class XtreamProfile:
     def __init__(self, path=None):
         self.path = path if path is not None else Path(os.environ["LOCALAPPDATA"]) / "Player IPTV" / "xtream.dpapi"
@@ -63,18 +78,7 @@ class XtreamProfile:
         self.write([client.server, client.username, client.password])
 
     def write(self, value):
-        data = json.dumps(value).encode("utf-8")
-        encrypted = protect(data)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = None
-        try:
-            with NamedTemporaryFile(dir=self.path.parent, delete=False) as file:
-                temporary = Path(file.name)
-                file.write(encrypted)
-            temporary.replace(self.path)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        write_protected(self.path, json.dumps(value).encode("utf-8"))
 
     def forget(self):
         self.path.unlink(missing_ok=True)
@@ -96,14 +100,14 @@ SOURCE_LABELS = {"xtream": "Xtream Codes", "m3u": "Lista M3U"}
 
 def source_client(record):
     if record["kind"] == "m3u":
-        return M3U(record["mode"], record["location"])
+        return M3U(record["mode"], record["location"], record.get("guide_url", ""))
     return Xtream(record["server"], record["username"], record["password"])
 
 
 def source_record(client, name=""):
     if isinstance(client, M3U):
         kind = "m3u"
-        connection = {"mode": client.mode, "location": client.location}
+        connection = {"mode": client.mode, "location": client.location, "guide_url": client.explicit_guide}
     else:
         kind = "xtream"
         connection = {"server": client.server, "username": client.username, "password": client.password}
@@ -116,6 +120,32 @@ class SourceProfiles(XtreamProfile):
         super().__init__(legacy.path.with_name("sources.dpapi"))
         self.legacy = legacy
         self.legacy_playlist = PlaylistProfile(legacy.path.with_name("m3u.dpapi"))
+
+    def playlist_cache_path(self, identifier):
+        if len(identifier) != 64 or any(character not in "0123456789abcdef" for character in identifier):
+            raise ValueError("Identificador de fonte inválido.")
+        return self.path.parent / "playlist-cache" / (identifier + ".dpapi")
+
+    def remember_playlist(self, identifier, snapshot):
+        data, base = snapshot
+        value = zlib.compress(base.encode("utf-8") + b"\0" + data, level=3)
+        if len(value) <= 4*1024*1024:
+            write_protected(self.playlist_cache_path(identifier), value)
+
+    def read_playlist(self, identifier):
+        path = self.playlist_cache_path(identifier)
+        if time() - path.stat().st_mtime > 30*86400:
+            return None
+        with path.open("rb") as file:
+            encrypted = file.read(5*1024*1024)
+            if file.read(1):
+                return None
+        stream = zlib.decompressobj()
+        value = stream.decompress(protect(encrypted, decrypt=True), MAX_BYTES + 8193)
+        if not stream.eof:
+            return None
+        base, separator, content = value.partition(b"\0")
+        return (content, base.decode("utf-8")) if separator and len(content) <= MAX_BYTES else None
 
     def load(self):
         stored = self.read()

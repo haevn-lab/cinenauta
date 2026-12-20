@@ -3,12 +3,20 @@
   const root = document.getElementById("cinenauta-windows");
   const find = (selector) => root.querySelector(selector);
   const all = (selector) => [...root.querySelectorAll(selector)];
+  find("[data-skip-content]").onclick = () => find("main").focus();
   function labelControl(control,label) {
     control.setAttribute("aria-label",translated(label));
-    control.title = translated(label);
+    if (!control.closest("[data-video-controls]")) control.title = translated(label);
   }
   function showControlIcon(icon,name) {
+    if (icon.dataset.lucide !== name) icon.dataset.lucide = name;
     icon.style.setProperty("--icon","url(icons/"+name+".svg)");
+  }
+  function controlIcon(name) {
+    const icon = document.createElement("i");
+    icon.setAttribute("aria-hidden","true");
+    showControlIcon(icon,name);
+    return icon;
   }
   const pages = all("[data-page]");
   const searchField = find(".toolbar .search");
@@ -81,6 +89,10 @@
   let castWait;
   let castResult;
   let visibleCatalogItems = [];
+  let gridRange;
+  let gridLayout;
+  let gridFrame;
+  let gridItems;
   let seriesUpdatesRequest;
   let watchQueue = [];
   let queueFolders = [];
@@ -98,6 +110,10 @@
   const settings = find("[data-settings-dialog]");
   const settingsSourceMenu = find(".settings-source-menu");
   const sourceRename = find("[data-rename-source-dialog]");
+  const queueActions = find("[data-queue-actions]");
+  const tvGuideDialog = find("[data-tv-guide-dialog]");
+  const homeListDialog = find("[data-home-list-dialog]");
+  const homeLists = {resume:[],recent:[]};
   const tour = find("[data-tour-dialog]");
   const tourFlags = find("[data-tour-flags]");
   for (const [code,name,art] of locales.languages) {
@@ -176,6 +192,22 @@
   let viewing = null;
   let state = {};
   const defaultVolume = find("[data-default-volume]");
+  const playerBackdropAction = find("[data-player-backdrop-action]");
+  const creditsWindow = find("[data-credits-window]");
+  const audioLanguage = find('[data-track-language="audio"]');
+  const subtitleLanguage = find('[data-track-language="subtitle"]');
+  for (const [code,name] of locales.languages) {
+    audioLanguage.add(new Option(name,code));
+    subtitleLanguage.add(new Option(name,code));
+  }
+  for (const [control,key] of [[creditsWindow,"creditsWindow"],[audioLanguage,"audioLanguage"],[subtitleLanguage,"subtitleLanguage"]]) {
+    const saved=preferences.getItem(key);
+    if ([...control.options].some(option=>option.value===saved)) control.value=saved;
+    control.onchange=()=>{
+      preferences.setItem(key,control.value);
+      applyPlaybackPreferences().catch(()=>{});
+    };
+  }
   const liveFormat = find("[data-live-format]");
   let initialVolume = Number(preferences.getItem("initialVolume") ?? 100);
   let currentVolume = initialVolume;
@@ -213,6 +245,7 @@
   let overlayFailed = !window.drawVideoControls;
   let overlaySending = false;
   let overlayFrames = [];
+  let overlayHitAreas = "";
 
   async function api(name, ...args) {
     const result=await window.pywebview.api[name](...args);
@@ -287,17 +320,21 @@
     if (!connected) return;
     if (inflight.has(section)) return inflight.get(section);
     if (catalogs.has(section) && !refresh) return;
-    const loading = api("catalog", section);
+    const loading = api("catalog", section, refresh);
     inflight.set(section, loading);
     if (section === currentPage || currentPage === listPage && catalogNames.includes(section)) render();
     try {
       const result = await loading;
       if (inflight.get(section) !== loading) return;
-      if (result.error) errors.set(section, result.error);
+      if (result.error) {
+        if (!catalogs.has(section)) errors.set(section, result.error);
+      }
       else {
         errors.delete(section);
         storeCatalog(section, result.items);
       }
+    } catch {
+      if (inflight.get(section)===loading && !catalogs.has(section)) errors.set(section,library().unavailable);
     } finally {
       if (inflight.get(section) === loading) {
         inflight.delete(section);
@@ -400,10 +437,11 @@
     }
   }
 
-  async function updateHomeCatalogs() {
-    if (!connected || currentPage !== "Início" || document.hidden || sourceBusy || homeRefreshRequest ||
+  async function updateHomeCatalogs(force=false) {
+    const manualRefresh=force===true;
+    if (!connected || (!manualRefresh && currentPage !== "Início") || document.hidden || (!manualRefresh && sourceBusy) || homeRefreshRequest ||
         catalogNames.some(section => inflight.has(section)) ||
-        Date.now() - lastHomeRefresh < homeRefreshInterval) return;
+        (!manualRefresh && Date.now() - lastHomeRefresh < homeRefreshInterval)) return;
     lastHomeRefresh = Date.now();
     const request = api("refresh_home_catalogs");
     homeRefreshRequest = request;
@@ -433,13 +471,34 @@
   function renderHomeShelves() {
     const titles = catalogNames.flatMap(section => catalogs.get(section) || []);
     const unfinished = titles.filter(item => item.last && item.progress > 0 && item.progress < 1 && (!item.watched || item.newEpisodes))
-      .sort((left,right) => right.last - left.last).slice(0,4);
+      .sort((left,right) => right.last - left.last);
     const recent = titles.filter(item => item.added > 0)
-      .sort((left,right) => right.added - left.added).slice(0,11);
-    renderHomeShelf(resumeShelf, homePreferences.resume !== false ? unfinished : [], true);
-    renderHomeShelf(recentShelf, homePreferences.recent !== false ? recent : [], false);
+      .sort((left,right) => right.added - left.added);
+    homeLists.resume=unfinished.slice(0,40);
+    homeLists.recent=recent.slice(0,40);
+    find('[data-more-home="resume"]').hidden=unfinished.length<=4;
+    find('[data-more-home="recent"]').hidden=recent.length<=11;
+    renderHomeShelf(resumeShelf, homePreferences.resume !== false ? unfinished.slice(0,4) : [], true);
+    renderHomeShelf(recentShelf, homePreferences.recent !== false ? recent.slice(0,11) : [], false);
     scheduleHomeFit();
   }
+  for (const button of all("[data-more-home]")) button.onclick=()=>{
+    const mode=button.dataset.moreHome;
+    find("#home-list-title").textContent=translated(mode==="resume" ? "Continuar assistindo" : "Adicionados recentemente");
+    const list=find("[data-home-list-items]");
+    list.replaceChildren(...homeLists[mode].map(item=>{
+      const row=element("li");
+      const choice=element("button","settings-text-action",item.name);
+      choice.type="button";
+      choice.onclick=()=>{
+        homeListDialog.close();
+        return mode==="resume" ? resumeFromHome(item) : openTitle(item);
+      };
+      row.append(choice);
+      return row;
+    }));
+    homeListDialog.showModal();
+  };
 
   function scheduleHomeFit() {
     if (currentPage !== "Início" || homeFitFrame) return;
@@ -492,7 +551,7 @@
         labels.append(element("span","meta",[type,item.year].filter(Boolean).join(" · ")));
       }
       button.append(cover,labels);
-      button.onclick = () => isProgress ? resumeFromHome(item) : openTitle(item);
+      button.onclick = () => resumeFromHome(item);
       row.append(button);
     }
   }
@@ -813,9 +872,8 @@
     if (page === listPage) await Promise.all(catalogNames.map(name=>loadCatalog(name)));
     else if (catalogNames.includes(page) || page === "TV ao vivo") await loadCatalog(page);
     if (currentPage === page && saved?.scroll && isCatalogPage(page)) {
-      while (catalogScroll.scrollHeight - catalogScroll.clientHeight < saved.scroll &&
-          find(".cards").childElementCount < visibleCatalogItems.length) appendCatalogCards();
       catalogScroll.scrollTop = saved.scroll;
+      renderCatalogWindow();
     }
     if (currentPage === page && search.value) queueCastSearch();
     await stopping;
@@ -894,10 +952,11 @@
     const playback = isTvPlaying() ? state.state : "idle";
     find(".screen-image").dataset.state = playback;
     find(".on-air").hidden = playback !== "playing";
-    find(".tv-spinner").hidden = playback !== "loading";
+    find(".tv-spinner").hidden = !["loading","buffering","reconnecting"].includes(playback);
     find(".screen-caption").classList.toggle("quiet",playback === "playing");
     find(".screen-caption").hidden = ["playing","paused"].includes(playback);
     find("[data-tv-status]").textContent = {loading:translated("Abrindo canal…"),paused:support()[21],
+      buffering:translated("Carregando mais vídeo…"),reconnecting:translated("Reconectando à transmissão…"),
       idle:translated("Selecione um canal para assistir."),ended:translated("A transmissão foi interrompida."),
       error:state.message || translated("Não foi possível abrir este canal.")}[playback] || "";
     find("[data-tv-retry]").hidden = !selected || !["ended","error"].includes(playback);
@@ -931,6 +990,7 @@
       programProgress.firstElementChild.setAttribute("aria-valuenow",String(percent));
     }
     const favorite = find("[data-favorite]");
+    find("[data-open-guide]").disabled = !selected;
     favorite.disabled = !selected;
     favorite.setAttribute("aria-pressed",String(Boolean(selected?.favorite)));
     labelControl(favorite,selected?.favorite ? translated("Remover canal dos favoritos") : translated("Adicionar canal aos favoritos"));
@@ -1157,6 +1217,7 @@
           edit.dataset.editQuick = "";
           edit.title = quickText.edit;
           edit.setAttribute("aria-label",quickText.edit);
+          edit.append(controlIcon("edit"));
           edit.onclick = () => showQuickCategories(entries,pinned);
           row.append(group,edit);
           list.append(row);
@@ -1250,7 +1311,7 @@
     if (historyOpen) filtered.sort((a,b)=>b.last-a.last);
     else if (catalogSort.value==="name") filtered.sort((a,b)=>a.name.localeCompare(b.name,uiLanguage.value));
     else if (catalogSort.value==="added") filtered.sort((a,b)=>b.added-a.added);
-    cards.replaceChildren();
+    gridRange = undefined;
     empty.hidden = filtered.length !== 0;
     const failure = myList ? catalogNames.find(page=>errors.has(page)) : errors.has(currentPage) && currentPage;
     const loading = myList ? catalogNames.some(page=>inflight.has(page)) : inflight.has(currentPage);
@@ -1267,14 +1328,47 @@
     visibleCatalogItems = filtered;
     find("[data-catalog-status]").textContent = `${filtered.length} ${filtered.length === 1 ? copy.title : copy.titles}` +
       (query && castResult?.query === query && castResult.limited ? " · " + copy.castLimited : "");
-    appendCatalogCards();
+    renderCatalogWindow();
   }
 
-  function appendCatalogCards() {
-    const cards = find(".cards");
-    const copy = library();
-    const start = cards.children.length;
-    for (const item of visibleCatalogItems.slice(start,start+48)) {
+  function renderCatalogWindow() {
+    const cards=find(".cards");
+    if (cards.hidden || !cards.clientWidth || detail) return;
+    const style=getComputedStyle(cards);
+    const tracks=style.gridTemplateColumns.split(" ").filter(value=>value.endsWith("px"));
+    const columns=Math.max(1,tracks.length);
+    const gap=parseFloat(style.rowGap) || 0;
+    const compact=currentPage===listPage && listView==="compact";
+    const height=compact ? 76 : Math.ceil((parseFloat(tracks[0]) || cards.clientWidth)*1.5)+
+      (currentPage==="Filmes" ? 49 : 67);
+    const stride=height+gap;
+    const top=cards.getBoundingClientRect().top - catalogScroll.getBoundingClientRect().top + catalogScroll.scrollTop;
+    const rows=Math.ceil(visibleCatalogItems.length/columns);
+    const first=Math.min(Math.max(0,rows-1),Math.max(0,Math.floor((catalogScroll.scrollTop-top)/stride)-3));
+    const until=Math.min(rows,first+Math.ceil(catalogScroll.clientHeight/stride)+7);
+    const start=first*columns;
+    const end=Math.min(until*columns,visibleCatalogItems.length);
+    gridLayout={columns,top,stride};
+    const key=[start,end,columns,height].join("/");
+    if (key===gridRange) return;
+    gridRange=key;
+    const active=document.activeElement?.closest(".catalog-tile");
+    const activeIndex=active ? Number(active.dataset.gridIndex) : -1;
+    const starFocused=active?.querySelector(".catalog-star")===document.activeElement;
+    const reusable=gridItems===visibleCatalogItems ?
+      new Map([...cards.children].map(tile=>[Number(tile.dataset.gridIndex),tile])) : new Map();
+    gridItems=visibleCatalogItems;
+    const copy=library();
+    const tiles=[];
+    cards.style.gridAutoRows=height+"px";
+    cards.style.paddingBlockStart=(first*stride)+"px";
+    cards.style.paddingBlockEnd=((rows-until)*stride)+"px";
+    for (let index=start;index<end;index++) {
+      if (reusable.has(index)) {
+        tiles.push(reusable.get(index));
+        continue;
+      }
+      const item=visibleCatalogItems[index];
       const card = element("button","poster");
       card.type = "button";
       card.dataset.titleId = item.id;
@@ -1294,6 +1388,7 @@
       card.append(art,label);
       card.onclick = () => openTitle(item);
       const tile = element("div","catalog-tile");
+      tile.dataset.gridIndex=index;
       const star = element("button","icon-button list-star catalog-star");
       star.type = "button";
       star.dataset.savedSection = item.section;
@@ -1306,13 +1401,46 @@
       updateListStar(star,item);
       star.onclick = ()=>toggleSaved(item);
       tile.append(card,star);
-      cards.append(tile);
+      tiles.push(tile);
     }
+    cards.replaceChildren(...tiles);
+    if (activeIndex>=start && activeIndex<end) {
+      tiles[activeIndex-start].querySelector(starFocused ? ".catalog-star" : ".poster").focus({preventScroll:true});
+    } else if (active) {
+      catalogScroll.focus({preventScroll:true});
+    }
+  }
+
+  function scheduleCatalogWindow() {
+    if (gridFrame || !isCatalogPage(currentPage) || detail) return;
+    gridFrame=requestAnimationFrame(()=>{
+      gridFrame=undefined;
+      renderCatalogWindow();
+    });
+  }
+
+  function focusCatalogIndex(index, selector) {
+    if (!gridLayout || index<0 || index>=visibleCatalogItems.length) return false;
+    const {columns,top,stride}=gridLayout;
+    const row=top+Math.floor(index/columns)*stride;
+    if (row < catalogScroll.scrollTop) catalogScroll.scrollTop=row;
+    else if (row+stride > catalogScroll.scrollTop+catalogScroll.clientHeight) {
+      catalogScroll.scrollTop=row+stride-catalogScroll.clientHeight;
+    }
+    renderCatalogWindow();
+    const button=find('.cards [data-grid-index="'+index+'"] '+selector);
+    if (!button) return false;
+    button.focus({preventScroll:true});
+    return true;
   }
 
   const isSaved = item => watchQueue.some(entry=>entry.section===item.section && entry.id===item.id);
 
-  const watchedBadge = copy => element("span","catalog-pill pill-watched","✓ " + copy.watched);
+  function watchedBadge(copy) {
+    const badge = element("span","catalog-pill pill-watched");
+    badge.append(controlIcon("check"),element("span","",copy.watched));
+    return badge;
+  }
   const episodeQueueItem = (item,episode) => ({
     section:"Episódios", id:JSON.stringify([item.id,episode.id]), name:episode.name
   });
@@ -1462,6 +1590,7 @@
       const item = episodeId ? bySection.get("Séries")?.get(episodeId[0]) : bySection.get(entry.section)?.get(entry.id);
       const title = element("button","queue-title");
       title.type = "button";
+      title.setAttribute("aria-keyshortcuts","Control+Space");
       title.setAttribute("aria-pressed",String(selectedTitles.has(row.dataset.queueKey)));
       const name = (episodeId ? entry.name : item?.name) || entry.name || copy.unavailable;
       const art = element("span","poster-art");
@@ -1480,7 +1609,8 @@
       else if (!item) title.title = copy.unavailable;
       if (item?.progress && !episodeId && !isWatched(item)) art.append(progress(item.progress));
       title.append(art,text);
-      const check = element("span","queue-select-mark","✓");
+      const check = element("span","queue-select-mark");
+      check.append(controlIcon("check"));
       check.setAttribute("aria-hidden","true");
       art.append(check);
       const toggle = () => {
@@ -1490,6 +1620,15 @@
         else selectedTitles.set(key,[entry.section,entry.id]);
         updateTitleSelection(true);
       };
+      const more = element("button","icon-button queue-more");
+      more.type="button";
+      const moreIcon=element("i");
+      moreIcon.setAttribute("aria-hidden","true");
+      showControlIcon(moreIcon,"more");
+      moreIcon.dataset.lucide="more";
+      more.append(moreIcon);
+      labelControl(more,translated("Ações do título")+" · "+name);
+      more.onclick=()=>openQueueActions(entry,items,index,more,toggle);
       title.onclick = event => {
         if (event.ctrlKey || event.metaKey) toggle();
         else if (item) {
@@ -1517,6 +1656,7 @@
           find('[data-catalog-tab="queue"]')).focus();
       };
       row.append(title);
+      row.append(more);
       row.append(remove);
       list.append(row);
     });
@@ -1580,7 +1720,10 @@
   }
 
   async function openTitle(item,episodeId) {
-    if (item.section !== currentPage && currentPage !== listPage) await navigate(item.section);
+    if (item.section !== currentPage && currentPage !== listPage) {
+      await navigate(item.section);
+      if (currentPage !== item.section || detail) return;
+    }
     const request = {item, episodeArtwork: new Map(), scroll:catalogScroll.scrollTop};
     detail = request;
     find(".movie-detail").scrollTop = 0;
@@ -1598,14 +1741,18 @@
     if (document.activeElement===find("[data-film-back]") && !find("[data-film-play]").disabled) {
       find("[data-film-play]").focus();
     }
+    return request;
   }
 
   async function resumeFromHome(item) {
-    const data = await api("details",item.section,item.id).catch(()=>null);
     if (currentPage !== "Início" || vodDialog.open) return;
-    if (!data || data.error || item.section==="Séries" && !data.episodes?.length) return openTitle(item);
-    const episode = resumeEpisode(data.episodes || []);
-    await playTitle(item,episode,idLabel(item,episode),data.episodes);
+    const request = await openTitle(item);
+    const play = find("[data-film-play]");
+    if (!request || detail !== request || play.disabled) return;
+    // Keep the details visible briefly before the player dims the page.
+    request.resumeTimer = setTimeout(()=>{
+      if (detail === request && !find("dialog[open]")) play.click();
+    },800);
   }
 
   function resumeEpisode(episodes) {
@@ -1680,8 +1827,9 @@
     credits.hidden = !data?.credits;
     credits.textContent = data?.credits || "";
     const watched = find("[data-film-watched]");
-    watched.setAttribute("aria-pressed",String(Boolean(item.watched && !item.newEpisodes)));
-    watched.textContent = item.watched && !item.newEpisodes ? "✓ " + copy.watched : copy.mark;
+    const completed = Boolean(item.watched && !item.newEpisodes);
+    watched.setAttribute("aria-pressed",String(completed));
+    labelControl(watched,completed ? "Desmarcar como assistido" : copy.mark);
     watched.disabled = !data || Boolean(data.error);
     const queue = find("[data-film-queue]");
     updateListStar(queue,item);
@@ -1781,7 +1929,8 @@
       row.append(preview,label);
       row.onclick = () => playTitle(request.item,episode,idLabel(request.item,episode),episodes);
       const actions = element("div","episode-actions");
-      const watched = element("button","icon-button episode-watched","✓");
+      const watched = element("button","icon-button watched-action episode-watched");
+      watched.append(controlIcon("check"));
       watched.type = "button";
       watched.setAttribute("aria-pressed",String(completed));
       labelControl(watched,(completed ? translated("Desmarcar como assistido") : copy.mark) + " · " + episode.name);
@@ -1845,10 +1994,14 @@
     }
   }
 
-  function showVod(name, newVideo = true) {
+  function showVod(name, newVideo = true, keepVolume = false) {
     if (newVideo) {
-      rememberedVolume = initialVolume;
-      setVolume(initialVolume);
+      if (!keepVolume) {
+        rememberedVolume = initialVolume;
+        setVolume(initialVolume);
+      }
+      for (const output of all("[data-track-delay-value]")) output.textContent="0 ms";
+      find("[data-track-status]").hidden=true;
     }
     find("#cinenauta-vod-title").textContent = name;
     find(".track-controls").hidden = true;
@@ -1857,31 +2010,41 @@
     seek.max = "1";
     seek.disabled = true;
     changingTime = false;
-    if (!vodDialog.open) vodDialog.showModal();
     state = {state:"loading"};
-    showVideoControls();
-    vodDialog.querySelector("[data-video-surface]").focus({preventScroll:true});
+    if (!vodPip) {
+      if (!vodDialog.open) vodDialog.showModal();
+      showVideoControls();
+      vodDialog.querySelector("[data-video-surface]").focus({preventScroll:true});
+    }
     renderVod();
     updateVideo();
   }
 
-  async function playTitle(item,episode,name,episodes=[]) {
-    if (vodPip) await setVodPip(false,false);
+  async function playTitle(item,episode,name,episodes=[],continueSeries=false) {
+    clearTimeout(detail?.resumeTimer);
+    if (vodPip && !continueSeries) await setVodPip(false,false);
     const index = episodes.indexOf(episode);
     const request={kind:"vod",item,name,next:index>=0 ? episodes[index+1] : undefined,episodes};
     viewing=request;
-    showVod(name);
+    showVod(name,true,continueSeries);
     const result=await api("play",item.section,item.id,episode?.id || null).catch(()=>({error:support()[23]}));
     if (viewing!==request) return;
     if (result.error) {state={state:"error",message:result.error};renderVod();}
     else request.revision=result.revision;
   }
 
+  function playNextEpisode() {
+    const request = viewing;
+    if (!request?.next || state.state === "loading" || pipTransition || !(vodDialog.open || vodPip)) return;
+    const {item,next,episodes} = request;
+    return playTitle(item,next,idLabel(item,next),episodes,true);
+  }
+
   function renderVod() {
     const strings = support();
     find("[data-vod-status]").textContent = {loading:strings[20],playing:"",paused:strings[21],
-      ended:strings[22],error:state.message || strings[23]}[state.state] || "";
-    const loading = state.state === "loading";
+      buffering:translated("Carregando mais vídeo…"),ended:strings[22],error:state.message || strings[23]}[state.state] || "";
+    const loading = ["loading","buffering"].includes(state.state);
     find(".vod-message").classList.toggle("vod-loading",loading);
     find(".vod-spinner").hidden = !loading;
     find("[data-vod-status]").hidden = state.state === "paused";
@@ -1889,16 +2052,23 @@
     resume.hidden = state.state !== "paused";
     labelControl(resume,strings[4]);
     const action = find("[data-vod-action]");
-    const next = state.state === "ended" && viewing?.next;
-    action.hidden = !(state.state==="error" && viewing?.revision || next);
-    action.firstElementChild.textContent = next ? translated("Próximo episódio") : translated("Tentar novamente");
-    action.onclick = next ? ()=>playTitle(viewing.item,next,idLabel(viewing.item,next),viewing.episodes) : retryVod;
+    action.hidden = !(state.state === "error" && viewing?.revision);
+    action.firstElementChild.textContent = translated("Tentar novamente");
+    nextEpisodeButton.hidden = !viewing?.next;
+    nextEpisodeButton.disabled = state.state === "loading";
     find(".vod-message").hidden = state.state === "playing";
     seek.max=String(state.duration || 1);
     const active = ["playing","paused"].includes(state.state);
+    const metrics=find("[data-playback-metrics]");
+    metrics.hidden=state.firstPlayMs===undefined;
+    if (!metrics.hidden) {
+      const seconds=new Intl.NumberFormat(uiLanguage.value,{maximumFractionDigits:1}).format(state.firstPlayMs/1000);
+      metrics.textContent=translated("Início em {value} s",seconds)+" · "+translated("Pausas de carregamento: {value}",state.bufferEvents);
+    }
     seek.disabled = !active || !state.seekable || !state.duration;
     for (const button of all("[data-vod-skip]")) button.disabled = seek.disabled;
     if (!changingTime) seek.value=String(state.position || 0);
+    seek.style.setProperty("--vod-fill",(Number(seek.value)/Number(seek.max)*100)+"%");
     find("[data-vod-position]").textContent=timecode(changingTime?Number(seek.value):state.position);
     find("[data-vod-duration]").textContent=timecode(state.duration);
     const toggle=find("[data-vod-toggle]");
@@ -1932,8 +2102,8 @@
     let bounds = null;
     const masks = [];
     const fullscreen = tvExpanded || vodDialog.open && vodDialog.classList.contains("vod-expanded");
-    const modal = settings.open || tour.open || sourceRename.open || sourcePicker.open || sourceDialog.open || playlistDialog.open || linkDialog.open || detailsDialog.open;
-    if (!modal && viewing && ["loading","playing","paused"].includes(state.state)) {
+    const modal = settings.open || tour.open || sourceRename.open || sourcePicker.open || sourceDialog.open || playlistDialog.open || linkDialog.open || detailsDialog.open || queueActions.open || tvGuideDialog.open;
+    if (!modal && viewing && ["loading","buffering","reconnecting","playing","paused"].includes(state.state)) {
       const surface = !vodPip && viewing.kind === "tv" && currentPage === "TV ao vivo" && !vodDialog.open ?
         find(".screen-image") : viewing.kind === "vod" && vodDialog.open ? find(".vod-art") : null;
       if (surface) {
@@ -1975,16 +2145,23 @@
 
   function refreshVideoOverlay(bounds) {
     if (!window.pywebview?.api || overlaySending || overlayFailed) return;
-    const idle = Boolean(bounds && state.state==="playing" && !videoRange &&
+    const idle = Boolean(bounds && state.state==="playing" && !videoRange && !hoveredVideoButton &&
       !document.activeElement?.closest("[data-video-controls]") &&
       find(".track-controls").hidden && Date.now()-videoActivity>3000);
     root.classList.toggle("controls-idle",idle);
-    const frames = bounds && !idle ? window.drawVideoControls(videoControls(),devicePixelRatio) : [];
-    if (frames.length===overlayFrames.length &&
+    const controls = bounds && !idle ? videoControls() : [];
+    const frames = window.drawVideoControls(controls,devicePixelRatio);
+    const hitAreas = controls.flatMap(overlay => [...overlay.querySelectorAll("button:enabled,input[type=range]:enabled")]
+      .map(control=>control.getBoundingClientRect())
+      .filter(box=>box.width && box.height)
+      .map(({left,top,right,bottom})=>[left,top,right,bottom].map(value=>Math.round(value*devicePixelRatio))));
+    const hitKey = JSON.stringify(hitAreas);
+    if (hitKey===overlayHitAreas && frames.length===overlayFrames.length &&
         frames.every((frame,index)=>frame.every((value,key)=>value===overlayFrames[index][key]))) return;
     overlaySending = true;
-    api("present_video_overlay",frames).then(()=>{
+    api("present_video_overlay",frames,hitAreas).then(()=>{
       overlayFrames = frames;
+      overlayHitAreas = hitKey;
     }).catch(()=>{
       overlayFailed = true;
       overlayFrames = [];
@@ -2002,14 +2179,42 @@
     control.dispatchEvent(new Event("input",{bubbles:true}));
   }
 
-  function togglePlayback() {
-    if (!viewing || !["playing","paused"].includes(state.state)) return;
+  function setPlaybackPaused(paused) {
+    const request = viewing;
+    if (!request?.revision || !["playing","paused"].includes(state.state)) return;
+    const intent = {state:paused ? "paused" : "playing",until:performance.now()+650};
+    request.pauseIntent = intent;
+    const previous = state.state;
+    state = {...state,state:intent.state};
     showVideoControls();
-    api("pause");
+    request.pauseCommand = (request.pauseCommand || Promise.resolve())
+      .then(()=>api("pause",paused,request.revision)).catch(()=>false);
+    request.pauseCommand.then(applied=>{
+      if (!applied && viewing===request && request.pauseIntent===intent) {
+        request.pauseIntent = null;
+        state = {...state,state:previous};
+        renderPlaybackControls();
+      }
+    });
+    renderPlaybackControls();
+  }
+
+  function renderPlaybackControls() {
+    if (viewing?.kind==="tv") renderTvPlayer();
+    else if (vodDialog.open) renderVod();
+    syncPipControls();
+    updateVideo();
+  }
+
+  function togglePlayback() {
+    pendingVideoClick = null;
+    setPlaybackPaused(state.state!=="paused");
   }
 
   function isVideoClick(hit) {
-    if (!hit || hit.closest("button,input")) return false;
+    if (!hit) return false;
+    if (hit.closest("[data-vod-paused]")) return true;
+    if (hit.closest("button,input")) return false;
     if (state.state==="paused" && hit.closest(".vod-message,.screen-caption")) return true;
     return Boolean(hit.closest("[data-video-surface]") && !hit.closest("[data-video-controls]"));
   }
@@ -2022,21 +2227,21 @@
     }
     const request = viewing;
     const previous = pendingVideoClick;
-    if (previous) clearTimeout(previous.timer);
-    pendingVideoClick = undefined;
-    if (previous?.request === request && Math.hypot(x-previous.x,y-previous.y) < 12) {
+    const now = performance.now();
+    if (previous?.request === request && now-previous.at <= 400 && Math.hypot(x-previous.x,y-previous.y) < 12) {
+      pendingVideoClick = null;
+      setPlaybackPaused(previous.paused);
       setVodFullscreen(!vodDialog.classList.contains("vod-expanded"));
       return;
     }
-    if (previous?.request === request) togglePlayback();
-    const timer = setTimeout(() => {
-      pendingVideoClick = undefined;
-      if (viewing === request && vodDialog.open) togglePlayback();
-    },400);
-    pendingVideoClick = {request,x,y,timer};
+    if (!["playing","paused"].includes(state.state)) return;
+    const paused = state.state==="paused";
+    pendingVideoClick = {request,x,y,at:now,paused};
+    setPlaybackPaused(!paused);
   }
 
   root.addEventListener("click",event=>{
+    if (event.target.closest("[data-vod-paused]") && !event.detail) return;
     if (isVideoClick(event.target)) handleVideoClick(event.clientX,event.clientY);
   });
   window.addEventListener("cinenauta-video-click",event=>{
@@ -2056,11 +2261,96 @@
       videoRange = target;
       moveVideoRange(target,x);
     } else {
-      target.focus({preventScroll:true});
+      target.setAttribute("data-video-press","");
+      setTimeout(()=>{
+        target.removeAttribute("data-video-press");
+        updateVideo();
+      },140);
       target.click();
+      target.focus({preventScroll:true});
     }
     updateVideo();
   });
+
+  const nextEpisodeButton = find("[data-vod-next]");
+  const videoTooltips = all("[data-video-tooltip]");
+  let hoveredVideoButton = null;
+  let tooltipTarget = null;
+  let tooltipSince = 0;
+  let tooltipDismissed = false;
+  let motionUntil = 0;
+  let motionFrame = 0;
+
+  function refreshHoverMotion() {
+    motionFrame = 0;
+    updateVideo();
+    if (performance.now() < motionUntil) motionFrame = requestAnimationFrame(refreshHoverMotion);
+  }
+
+  function positionVideoTooltip(tooltip,target) {
+    const frame = tooltip.offsetParent.getBoundingClientRect();
+    const button = target.getBoundingClientRect();
+    const row = target.closest(".vod-overlay,.player-row")?.getBoundingClientRect() || button;
+    const gap = 7;
+    const pad = 6;
+    const width = tooltip.offsetWidth;
+    const height = tooltip.offsetHeight;
+    const center = button.left + button.width/2 - frame.left;
+    const left = Math.min(frame.width-width-pad,Math.max(pad,center-width/2));
+    const above = row.top-frame.top-height-gap;
+    const top = Math.max(pad,Math.min(frame.height-height-pad,above >= pad ? above : button.bottom-frame.top+gap));
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  }
+
+  function updateVideoInteraction(pointer) {
+    const hit = pointer ? document.elementFromPoint(pointer[0]/devicePixelRatio,pointer[1]/devicePixelRatio) : null;
+    const button = hit?.closest("[data-video-controls] button:enabled") ||
+      (!pointer && find("[data-video-controls] button:enabled:hover")) || null;
+    if (button !== hoveredVideoButton) {
+      hoveredVideoButton?.removeAttribute("data-video-hover");
+      hoveredVideoButton = button;
+      button?.setAttribute("data-video-hover","");
+      motionUntil = performance.now() + (reduceMotion.matches || root.hasAttribute("data-static-interface") ? 0 : 180);
+      if (!motionFrame) motionFrame = requestAnimationFrame(refreshHoverMotion);
+    }
+    const focus = document.activeElement?.matches("[data-video-controls] button:enabled:focus-visible") ? document.activeElement : null;
+    const target = pointer?.[2] ? null : button || focus;
+    const label = target?.querySelector("[data-lucide]") && target.getAttribute("aria-label");
+    const tooltip = label && target.closest(".vod-frame,.screen-image")?.querySelector("[data-video-tooltip]");
+    if (target !== tooltipTarget) {
+      tooltipTarget = target;
+      tooltipSince = performance.now();
+      tooltipDismissed = false;
+    }
+    let changed = false;
+    for (const entry of videoTooltips) {
+      const visible = entry === tooltip && !tooltipDismissed && performance.now()-tooltipSince >= 450;
+      if (entry.hidden === visible) {
+        entry.hidden = !visible;
+        changed = true;
+      }
+      if (visible) {
+        const text = entry.firstElementChild;
+        if (text.textContent !== label) {
+          text.textContent = label;
+          changed = true;
+        }
+        positionVideoTooltip(entry,target);
+      }
+    }
+    if (changed) updateVideo();
+  }
+
+  function dismissVideoTooltip(event) {
+    if (event.key!=="Escape" || videoTooltips.every(tooltip=>tooltip.hidden)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    tooltipDismissed = true;
+    videoTooltips.forEach(tooltip=>{tooltip.hidden=true;});
+    updateVideo();
+  }
+  root.addEventListener("keydown",dismissVideoTooltip,{capture:true});
 
   async function watchVideoPointer() {
     try {
@@ -2075,18 +2365,19 @@
         videoRange.dispatchEvent(new Event("change",{bubbles:true}));
         videoRange = null;
       }
+      updateVideoInteraction(pointer);
       videoPointer = pointer;
     } catch {
       videoRange = null;
       videoPointer = null;
     }
-    setTimeout(watchVideoPointer,95);
+    setTimeout(watchVideoPointer,viewing && !vodPip ? 60 : 150);
   }
 
   async function stopPlayback() {
     const previous = viewing;
-    if (vodPip) await setVodPip(false,false);
     viewing=null;
+    if (vodPip) await setVodPip(false,false);
     videoRange=null;
     changingTime=false;
     state={};
@@ -2113,6 +2404,14 @@
     if (request?.revision) {
       const latest = await api("status").catch(()=>null);
       if (viewing === request && latest?.revision === request.revision && !request.retrying) {
+        const pause = request.pauseIntent;
+        if (pause && latest.state!==pause.state && ["playing","paused","buffering"].includes(latest.state) &&
+            performance.now()<pause.until) latest.state=pause.state;
+        else request.pauseIntent=null;
+        const seekPreview = request.seekPreview;
+        if (seekPreview && performance.now()<seekPreview.until && Math.abs(latest.position-seekPreview.position)>1000) {
+          latest.position=seekPreview.position;
+        } else request.seekPreview=null;
         if (latest.state==="playing" && state.state!=="playing") showVideoControls();
         state=latest;
         syncPipControls();
@@ -2122,18 +2421,31 @@
           request.retryPosition = 0;
           api("seek",position);
         }
-        if (viewing.kind==="tv") renderTvPlayer();
-        else renderVod();
-        updateVideo();
+        if (latest.state !== "ended" || !playNextEpisode()) {
+          if (request.kind === "tv") renderTvPlayer();
+          else renderVod();
+          updateVideo();
+        }
       }
     }
     setTimeout(pollPlayback,260);
   }
 
+  function seekTo(position) {
+    if (!viewing?.revision || !state.seekable) return;
+    const next = Math.max(0,Math.min(state.duration,position));
+    viewing.seekPreview = {position:next,until:performance.now()+550};
+    state = {...state,position:next};
+    api("seek",next);
+    renderPlaybackControls();
+  }
+
   function setVolume(value) {
     currentVolume=Number(value);
     volume.value=String(currentVolume);
-    find("[data-vod-volume]").value=String(currentVolume);
+    const vodVolume = find("[data-vod-volume]");
+    vodVolume.value=String(currentVolume);
+    vodVolume.style.setProperty("--vod-fill",currentVolume+"%");
     find("[data-mute]").setAttribute("aria-pressed",String(currentVolume===0));
     const vodMute = find("[data-vod-mute]");
     vodMute.setAttribute("aria-pressed",String(currentVolume===0));
@@ -2195,6 +2507,21 @@
     });
     loadCatalog("TV ao vivo").then(refreshHomeGuide).catch(()=>{});
     loadWatchQueue();
+    if (result.cachedSections?.length) {
+      Promise.allSettled([films,series]).then(async()=>{
+        if (homeProfile!==profile) return;
+        if (result.source==="m3u") {
+          await updateHomeCatalogs(true);
+          refreshHomeGuide();
+          return;
+        }
+        for (const section of result.cachedSections) {
+          if (homeProfile!==profile) return;
+          await loadCatalog(section,true);
+        }
+        refreshHomeGuide();
+      });
+    }
   }
 
   function loadHomePreferences() {
@@ -2232,7 +2559,10 @@
 
   function showMetadataStatus(result) {
     find("[data-metadata-status]").textContent = result.error ||
-      (result.configured ? translated("Catálogo disponível. Inclui os títulos preparados para esta versão.") : translated("Catálogo ainda indisponível."));
+      translated(!result.configured ? "Catálogo ainda indisponível." :
+        result.origin==="cached" ? "Usando a última cópia local do TMDB." :
+        result.origin==="bundled" ? "Usando o catálogo incluído no aplicativo." :
+        "Catálogo disponível. Inclui os títulos preparados para esta versão.");
   }
 
   async function refreshSourceSettings() {
@@ -2511,11 +2841,64 @@
     const available = queueOpen && count > 0;
     remove.setAttribute("aria-hidden",String(!available));
     remove.disabled = !available || queueChanging;
-    labelControl(remove,translated("Remover")+" · "+translated(count===1 ? "{value} título selecionado" : "{value} títulos selecionados",count)+" (Delete)");
+    const move=find("[data-move-titles]");
+    move.hidden=!available;
+    move.disabled=queueChanging;
+    const announcement = translated(count===1 ? "{value} título selecionado" : "{value} títulos selecionados",count);
+    const status = find("[data-selection-status]");
+    const spoken = queueOpen ? announcement : "";
+    if (status.textContent !== spoken) status.textContent = spoken;
+    labelControl(remove,translated("Remover")+" · "+announcement+" (Delete)");
     for (const row of all(".queue-row")) {
       row.querySelector(".queue-title").setAttribute("aria-pressed",String(selectedTitles.has(row.dataset.queueKey)));
     }
   }
+
+  function openQueueActions(entry,items,index,trigger,toggle) {
+    const folderForm=find("[data-move-to-folder]");
+    const reorderForm=find("[data-reorder-title]");
+    const title=find("#queue-actions-title");
+    title.textContent=entry?.name || translated("Mover para pasta");
+    const select=find("[data-select-title]");
+    select.hidden=!entry;
+    if (entry) select.textContent=translated(selectedTitles.has(queueTitleKey(entry)) ?
+      "Desmarcar título" : "Selecionar título");
+    select.onclick=()=>{toggle();queueActions.close();};
+    const destination=find("[data-destination-folder]");
+    destination.replaceChildren(new Option(translated("Sem pasta"),""),...queueFolders.map(folder=>new Option(folder.name,folder.id)));
+    destination.value=entry?.folder ?? "";
+    const order=find("[data-title-order]");
+    reorderForm.hidden=!entry || items.length<2;
+    if (!reorderForm.hidden) {
+      order.options[0].disabled=order.options[2].disabled=index===0;
+      order.options[1].disabled=order.options[3].disabled=index===items.length-1;
+      order.value=index===0 ? "next" : "previous";
+    }
+    async function apply(operation,data) {
+      if (!await updateQueue("organize_queue",operation,data)) return;
+      resetTitleSelection();
+      updateTitleSelection(true);
+      queueActions.close();
+      const replacement=entry && all(".queue-row").find(row=>row.dataset.queueKey===queueTitleKey(entry));
+      (replacement?.querySelector(".queue-more") || find('[data-catalog-tab="queue"]')).focus();
+    }
+    folderForm.onsubmit=event=>{
+      event.preventDefault();
+      const titles=entry ? [[entry.section,entry.id]] : [...selectedTitles.values()];
+      apply("folder",{titles,folder:destination.value ? Number(destination.value) : null});
+    };
+    reorderForm.onsubmit=event=>{
+      event.preventDefault();
+      const after=order.value==="next" || order.value==="last";
+      const target=items[{previous:index-1,next:index+1,first:0,last:items.length-1}[order.value]];
+      if (target) apply("move",{section:entry.section,id:entry.id,targetSection:target.section,targetId:target.id,after});
+    };
+    if (trigger?.isConnected) trigger.focus({preventScroll:true});
+    queueActions.showModal();
+    title.focus();
+    updateVideo();
+  }
+  find("[data-move-titles]").onclick=event=>openQueueActions(null,[],0,event.currentTarget);
 
   const marqueeBox = find(".queue-marquee");
   function updateTitleMarquee() {
@@ -2762,12 +3145,17 @@
     labelControl(find("[data-vod-mute]"),controlCopy()[currentVolume ? 0 : 1]);
     labelControl(find("[data-expand-vod]"),phrases[vodDialog.classList.contains("vod-expanded") ? 7 : 6]);
     labelControl(find("[data-vod-pip]"),controlCopy()[2]);
+    labelControl(nextEpisodeButton,"Próximo episódio");
     all("[data-vod-skip]").forEach((button,index)=>labelControl(button,controlCopy()[index+3]));
     all("[data-page-by]").forEach((button,index)=>labelControl(button,controlCopy()[index+5]));
     find("[data-vod-volume]").setAttribute("aria-label",phrases[9]);
     for (const [input,index] of [[autoWatched,15],[hideWatched,16]]) {
       const label=input.parentElement;
       label.replaceChildren(input,document.createTextNode(" " + phrases[index]));
+    }
+    for (const button of all("[data-track-delay]")) {
+      const label=button.dataset.trackDelay==="subtitle" ? "Atraso da legenda" : "Atraso do áudio";
+      labelControl(button,translated(button.dataset.step.startsWith("-") ? "Diminuir atraso" : "Aumentar atraso")+" · "+translated(label));
     }
   }
   uiLanguage.onchange=()=>{
@@ -2779,9 +3167,25 @@
     if (currentPage==="Início") renderHighlight();
     if (vodPip) syncPipControls(true);
   };
-  catalogScroll.addEventListener("scroll",()=>{
-    if (catalogScroll.scrollHeight - catalogScroll.scrollTop - catalogScroll.clientHeight < 480) appendCatalogCards();
-  },{passive:true});
+  catalogScroll.addEventListener("scroll",scheduleCatalogWindow,{passive:true});
+  new ResizeObserver(scheduleCatalogWindow).observe(catalogScroll);
+  catalogScroll.addEventListener("keydown",event=>{
+    const tile=event.target.closest(".catalog-tile");
+    if (!tile || !gridLayout) return;
+    const index=Number(tile.dataset.gridIndex);
+    const {columns}=gridLayout;
+    const star=event.target.matches(".catalog-star");
+    const step={ArrowUp:-columns,ArrowDown:columns,ArrowLeft:-1,ArrowRight:1}[event.key];
+    if (step !== undefined && focusCatalogIndex(index+step,star ? ".catalog-star" : ".poster")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (event.key==="Tab") {
+      const adjacent=event.shiftKey ? index-1 : index+1;
+      const edge=event.shiftKey ? !star && !tile.previousElementSibling : star && !tile.nextElementSibling;
+      if (edge && focusCatalogIndex(adjacent,event.shiftKey ? ".catalog-star" : ".poster")) event.preventDefault();
+    }
+  });
   autoWatched.checked=preferences.getItem("autoWatched")!=="off";
   hideWatched.checked=preferences.getItem("hideWatched")==="on";
   autoWatched.onchange=()=>{
@@ -2906,9 +3310,9 @@
     status.hidden=false;
     status.textContent=translated("Abrindo lista…");
     try {
-      const {name,remember,location}=playlistForm.elements;
-      const result=kind==="file" ? await api("add_playlist_file",remember.checked,name.value) :
-        await api("add_playlist_url",location.value,remember.checked,name.value);
+      const {name,remember,location,guide}=playlistForm.elements;
+      const result=kind==="file" ? await api("add_playlist_file",remember.checked,name.value,guide.value) :
+        await api("add_playlist_url",location.value,remember.checked,name.value,guide.value);
       status.textContent=result.error || "";
       status.hidden=!result.error;
       if (result.connected) {
@@ -2935,6 +3339,8 @@
     preferences.setItem("initialVolume",defaultVolume.value);
     setVolume(initialVolume);
   };
+  playerBackdropAction.value=preferences.getItem("playerBackdropAction")==="close" ? "close" : "pip";
+  playerBackdropAction.onchange=()=>preferences.setItem("playerBackdropAction",playerBackdropAction.value);
   liveFormat.value=preferences.getItem("liveFormat") || "auto";
   liveFormat.onchange=()=>{
     preferences.setItem("liveFormat",liveFormat.value);
@@ -2997,9 +3403,8 @@
     const {item,scroll} = detail;
     detail = null;
     render();
-    while (catalogScroll.scrollHeight - catalogScroll.clientHeight < scroll &&
-        find(".cards").childElementCount < visibleCatalogItems.length) appendCatalogCards();
     catalogScroll.scrollTop = scroll;
+    renderCatalogWindow();
     const card = all(".cards .poster").find(node=>node.dataset.titleId===item.id && node.dataset.titleSection===item.section);
     (card || find(currentPage===listPage ? ".catalog-tabs [aria-pressed=true]" : ".catalog-options input"))?.focus({preventScroll:true});
   }
@@ -3023,10 +3428,12 @@
   find("[data-favorite]").onclick=()=>markFavorite(selected);
   find("[data-toggle]").onclick=togglePlayback;
   find("[data-vod-toggle]").onclick=togglePlayback;
-  find("[data-vod-paused]").onclick=togglePlayback;
+  find("[data-vod-paused]").onclick=event=>{if (!event.detail) togglePlayback();};
+  nextEpisodeButton.onclick=playNextEpisode;
+  find("[data-vod-action]").onclick=retryVod;
   find("[data-tv-retry]").onclick=()=>selected && tune(selected);
   for (const button of all("[data-vod-skip]")) {
-    button.onclick=()=>api("seek",Math.max(0,Math.min(state.duration,state.position+Number(button.dataset.vodSkip)*1000)));
+    button.onclick=()=>seekTo(state.position+Number(button.dataset.vodSkip)*1000);
   }
   function setVodFullscreen(expanded) {
     const toggle=find("[data-expand-vod]");
@@ -3054,17 +3461,24 @@
   };
   function pipInterfaceLabels() {
     const controls=pipLabels[uiLanguage.value];
+    const labels=controlCopy();
     return [support()[4],controls[1],controls[2],translated("Mover janela (Ctrl + setas)"),
-      translated("Redimensionar janela (Ctrl + Shift + setas)"),"Cinenauta · "+controlCopy()[2]];
+      translated("Redimensionar janela (Ctrl + Shift + setas)"),"Cinenauta · "+labels[2],
+      labels[3],labels[4],labels[currentVolume ? 0 : 1],translated("Minutagem da reprodução")];
   }
 
   function syncPipControls(refreshLabels=false) {
     if (!vodPip) return;
     const playing=state.state==="playing";
-    const key=uiLanguage.value+":"+playing;
+    const position=state.position || 0;
+    const duration=state.duration || 0;
+    const muted=!currentVolume;
+    const timeLabel=timecode(position)+" / "+timecode(duration);
+    const key=JSON.stringify([uiLanguage.value,playing,Math.floor(position/500),duration,muted,Boolean(state.seekable)]);
     if (!refreshLabels && key===pipControlKey) return;
     pipControlKey=key;
-    api("update_pip_playback",playing,support()[playing ? 3 : 4],refreshLabels ? pipInterfaceLabels() : null)
+    api("update_pip_playback",playing,support()[playing ? 3 : 4],pipInterfaceLabels(),
+       [position,duration,Boolean(state.seekable),muted,timeLabel])
       .catch(()=>{pipControlKey="";});
   }
 
@@ -3096,13 +3510,18 @@
   find("[data-vod-pip]").onclick = openVodPip;
   find("[data-close-vod]").onclick = () => vodDialog.close();
   vodDialog.addEventListener("click",event=>{
-    if (event.target !== vodDialog || vodDialog.classList.contains("vod-expanded") ||
-        find("[data-vod-pip]").disabled) return;
+    if (event.target !== vodDialog || vodDialog.classList.contains("vod-expanded") || pipTransition) return;
     const box = vodDialog.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX >= box.right ||
-        event.clientY < box.top || event.clientY >= box.bottom) openVodPip();
+        event.clientY < box.top || event.clientY >= box.bottom) {
+      if (playerBackdropAction.value === "close") vodDialog.close();
+      else if (!find("[data-vod-pip]").disabled) openVodPip();
+    }
   });
-  window.addEventListener("cinenauta-pip-pause",()=>api("pause"));
+  window.addEventListener("cinenauta-pip-pause",togglePlayback);
+  window.addEventListener("cinenauta-pip-skip",event=>{if (vodPip) seekTo(state.position+event.detail);});
+  window.addEventListener("cinenauta-pip-seek",event=>{if (vodPip) seekTo(event.detail);});
+  window.addEventListener("cinenauta-pip-mute",()=>{if (vodPip) {toggleMute();syncPipControls();}});
   window.addEventListener("cinenauta-pip-return",()=>setVodPip(false));
   window.addEventListener("cinenauta-pip-close",()=>stopPlayback());
   find("[data-expand-vod]").onclick=()=>setVodFullscreen(!vodDialog.classList.contains("vod-expanded"));
@@ -3150,7 +3569,7 @@
   volume.oninput=()=>setVolume(volume.value);
   find("[data-vod-volume]").oninput=event=>setVolume(event.target.value);
   seek.oninput=()=>{changingTime=true;renderVod();};
-  seek.onchange=()=>{changingTime=false;api("seek",Number(seek.value));};
+  seek.onchange=()=>{changingTime=false;seekTo(Number(seek.value));};
   vodDialog.addEventListener("close",()=>{
     if (keepVodOnClose) {
       keepVodOnClose = false;
@@ -3162,7 +3581,89 @@
   new ResizeObserver(updateVideo).observe(find(".vod-frame"));
   new ResizeObserver(updateVideo).observe(find(".vod-overlay"));
   new ResizeObserver(updateVideo).observe(find(".player-row"));
-  for (const dialog of [settings,tour,sourceRename,sourcePicker,sourceDialog,playlistDialog,linkDialog,detailsDialog]) dialog.addEventListener("close",updateVideo);
+  for (const dialog of [settings,tour,sourceRename,sourcePicker,sourceDialog,playlistDialog,linkDialog,detailsDialog,queueActions,tvGuideDialog]) dialog.addEventListener("close",updateVideo);
+  let guideDialogRequest;
+  let guideDialogChannel;
+  function scheduleGrid(channels, clock) {
+    const now=Date.now()/1000;
+    const first=Math.floor(now/1800)*1800;
+    const timeline=element("div","schedule-timeline");
+    const ruler=element("div","schedule-channel");
+    const ticks=element("div","schedule-segments");
+    for (let index=0;index<6;index++) {
+      const tick=element("time","",clock.format((first+index*1800)*1000));
+      tick.style.gridColumn=(index*6+1)+" / span 6";
+      ticks.append(tick);
+    }
+    ruler.append(element("strong","",translated("Canal")),ticks);
+    timeline.append(ruler);
+    for (const channel of channels) {
+      const row=element("div","schedule-channel");
+      const name=element("strong","",channel.name);
+      name.title=channel.name;
+      const segments=element("div","schedule-segments");
+      let occupied=0;
+      for (const program of channel.programs) {
+        if (!program.start || !program.end) continue;
+        const from=Math.max(occupied,Math.floor((program.start-first)/300));
+        const until=Math.min(36,Math.ceil((program.end-first)/300));
+        if (until<=from) continue;
+        const item=element("span",program.current ? "schedule-current" : "",program.title);
+        item.title=clock.format(program.start*1000)+" – "+clock.format(program.end*1000)+" · "+program.title;
+        item.setAttribute("aria-label",item.title);
+        item.style.gridColumn=(from+1)+" / "+(until+1);
+        segments.append(item);
+        occupied=until;
+      }
+      row.append(name,segments);
+      timeline.append(row);
+    }
+    return timeline;
+  }
+  async function renderProgramGuide(mode) {
+    const status=find("[data-guide-status]");
+    const list=find("[data-guide-entries]");
+    const grid=find("[data-guide-grid]");
+    const channel=guideDialogChannel;
+    const showGrid=mode==="grid";
+    find("[data-guide-channel]").hidden=showGrid;
+    for (const button of all("[data-guide-view]")) button.setAttribute("aria-pressed",String(button.dataset.guideView===mode));
+    status.textContent=translated("Carregando programação…");
+    status.hidden=false;
+    list.hidden=showGrid;
+    grid.hidden=!showGrid;
+    list.replaceChildren();
+    grid.replaceChildren();
+    const request=(showGrid ? api("guide_overview",channel.id) : api("guide",channel.id,12)).catch(()=>[]);
+    guideDialogRequest=request;
+    const programs=await request;
+    if (guideDialogRequest!==request || !tvGuideDialog.open) return;
+    const clock=new Intl.DateTimeFormat(uiLanguage.value,{hour:"2-digit",minute:"2-digit"});
+    status.textContent=translated("Programação indisponível");
+    status.hidden=showGrid ? programs.some(row=>row.programs.some(program=>program.start && program.end)) : programs.length>0;
+    if (showGrid) {
+      if (programs.length) grid.append(scheduleGrid(programs,clock));
+      return;
+    }
+    for (const program of programs) {
+      const row=element("li");
+      const time=element("time","",program.start ? clock.format(program.start*1000) : "—");
+      if (program.start) time.dateTime=new Date(program.start*1000).toISOString();
+      row.append(time,element("strong","",program.title));
+      if (program.current) row.append(element("span","schedule-live",translated("AO VIVO")));
+      list.append(row);
+    }
+  }
+  find("[data-open-guide]").onclick=()=>{
+    if (!selected) return;
+    guideDialogChannel=selected;
+    find("[data-guide-channel]").textContent=selected.name;
+    tvGuideDialog.showModal();
+    find("#tv-guide-title").focus();
+    updateVideo();
+    renderProgramGuide("channel");
+  };
+  all("[data-guide-view]").forEach(button=>{button.onclick=()=>renderProgramGuide(button.dataset.guideView);});
   let trackRequest = 0;
   function closeTracks() {
     if (find(".track-controls").hidden) return;
@@ -3170,6 +3671,33 @@
     find(".track-controls").hidden = true;
     find("[data-tracks]").setAttribute("aria-expanded","false");
   }
+  function applyPlaybackPreferences() {
+    return api("set_playback_preferences",creditsWindow.value,audioLanguage.value,subtitleLanguage.value);
+  }
+  for (const button of all("[data-track-delay]")) {
+    button.onclick=async()=>{
+      const request=viewing;
+      const kind=button.dataset.trackDelay;
+      const value=await api("adjust_track_delay",kind==="subtitle",Number(button.dataset.step));
+      if (viewing!==request) return;
+      find('[data-track-delay-value="'+kind+'"]').textContent=value+" ms";
+      updateVideo();
+    };
+  }
+  find("[data-open-subtitle]").onclick=async()=>{
+    const request=viewing;
+    const result=await api("open_subtitle").catch(()=>({added:false}));
+    if (viewing!==request || result.added===undefined) return;
+    const status=find("[data-track-status]");
+    status.hidden=false;
+    status.textContent=translated(result.added ? "Legenda adicionada." : "Não foi possível abrir a legenda.");
+    if (result.added) {
+      closeTracks();
+      await find("[data-tracks]").onclick();
+      find("[data-open-subtitle]").focus();
+    }
+    updateVideo();
+  };
   find("[data-tracks]").onclick=async()=>{
     const tracks=find(".track-controls");
     if (!tracks.hidden) {
@@ -3321,6 +3849,7 @@
       const [result] = await Promise.all([
         api("restore"),
         api("set_auto_watched",autoWatched.checked).catch(()=>{}),
+        applyPlaybackPreferences().catch(()=>{}),
         api("set_live_format",liveFormat.value).catch(()=>{}),
         savedSynopsis && api("set_language",synopsisLanguage.value).catch(()=>{})
       ]);

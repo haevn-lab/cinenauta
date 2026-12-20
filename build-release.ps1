@@ -105,12 +105,14 @@ try {
         $setup = Start-Process -FilePath $compilerSetup -ArgumentList $arguments -PassThru -Wait -WindowStyle Hidden
         if ($setup.ExitCode -ne 0 -or !(Test-Path -LiteralPath $compiler)) { throw 'Não foi possível preparar o compilador do instalador.' }
     }
-    & $compiler '/Qp' "/DAppVersion=$version" "/DOutputDirectory=$dist" "/DPayload=$payload" `
+    & $compiler '/Qp' "/DAppVersion=$version" "/DOutputDirectory=$staging" "/DPayload=$payload" `
         "/DWebViewBootstrapper=$webView" (Join-Path $PSScriptRoot 'installer/windows.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Não foi possível gerar o instalador.' }
 
+    $setupName = "Cinenauta-v$version-Windows-Setup.exe"
     Copy-Item -LiteralPath $vlcSource -Destination (Join-Path $dist 'vlc-3.0.24.tar.xz') -Force
-    Write-Output (Join-Path $dist "Cinenauta-v$version-Windows-Setup.exe")
+    Move-Item -LiteralPath (Join-Path $staging $setupName) -Destination (Join-Path $dist $setupName) -Force
+    Write-Output (Join-Path $dist $setupName)
 }
 finally {
     $resolvedDist = (Resolve-Path -LiteralPath $dist).Path

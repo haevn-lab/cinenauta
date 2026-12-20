@@ -2,7 +2,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Cinenauta</title><link rel="stylesheet" href="style.css?v=43"><script defer src="video-overlay.js?v=13"></script><script defer src="locales.js?v=2"></script><script defer src="app.js?v=42"></script></head><body><section id="cinenauta-windows" aria-label="Cinenauta">
+<title>Cinenauta</title><link rel="stylesheet" href="style.css?v=51"><script defer src="video-overlay.js?v=18"></script><script defer src="locales.js?v=5"></script><script defer src="app.js?v=49"></script></head><body><section id="cinenauta-windows" aria-label="Cinenauta">
+<button type="button" class="skip-content primary" data-skip-content>Ir para o conteúdo</button>
 <header class="chrome">
   <button type="button" class="brand" data-page="Início" aria-label="Cinenauta, voltar ao início">
     <img src="cinenauta-mark.png" width="38" height="38" alt="">
@@ -18,17 +19,17 @@
   <button type="button" class="settings icon-button" data-settings aria-label="Configurações" title="Configurações"><i data-lucide="settings" aria-hidden="true"></i></button>
 </header>
 <div class="shell is-home">
-<main class="main">
+<main class="main" tabindex="-1">
   <div class="space-field" aria-hidden="true">
     <i class="stars"></i>
     <i class="planet-inner"></i>
     <div class="ringed-planet"><i class="planet-ring planet-ring-back"></i><i class="ringed-body"></i><i class="planet-ring planet-ring-front"></i></div>
     <i class="meteor meteor-a"></i><i class="meteor meteor-b"></i><i class="meteor meteor-c"></i>
   </div>
-  <header class="toolbar" hidden><h1 data-heading>Início</h1><label class="search"><span aria-hidden="true">⌕</span><input type="search" aria-label="Buscar títulos" placeholder="Buscar títulos"></label></header>
+  <header class="toolbar" hidden><h1 data-heading>Início</h1><label class="search"><i data-lucide="search" aria-hidden="true"></i><input type="search" aria-label="Buscar títulos" placeholder="Buscar títulos"></label></header>
   <div class="home-content" data-home>
   <section class="home-shelf" data-continue-shelf aria-labelledby="cinenauta-continue-title" hidden>
-    <h2 id="cinenauta-continue-title">Continuar assistindo</h2>
+    <div class="home-shelf-heading"><h2 id="cinenauta-continue-title">Continuar assistindo</h2><button type="button" class="icon-button" data-more-home="resume" aria-label="Ver mais títulos em andamento" hidden><i data-lucide="chevron-right" aria-hidden="true"></i></button></div>
     <div class="home-shelf-items"></div>
   </section>
   <div class="home-layout">
@@ -59,7 +60,7 @@
       <div class="home-guide-list"></div>
     </aside>
   <section class="home-shelf" data-recent-shelf aria-labelledby="cinenauta-recent-title" hidden>
-    <h2 id="cinenauta-recent-title">Adicionados recentemente</h2>
+    <div class="home-shelf-heading"><h2 id="cinenauta-recent-title">Adicionados recentemente</h2><button type="button" class="icon-button" data-more-home="recent" aria-label="Ver mais adicionados recentemente" hidden><i data-lucide="chevron-right" aria-hidden="true"></i></button></div>
     <div class="home-shelf-items"></div>
   </section>
   </div>
@@ -77,15 +78,15 @@
       <div class="queue-sidebar-heading">
         <h2 id="queue-folders-title">Pastas</h2>
         <div class="queue-folder-tools">
-          <button type="button" class="icon-button" data-new-folder aria-label="Nova pasta" title="Nova pasta" aria-expanded="false" aria-controls="queue-folder-form">+</button>
+          <button type="button" class="icon-button" data-new-folder aria-label="Nova pasta" title="Nova pasta" aria-expanded="false" aria-controls="queue-folder-form"><i data-lucide="plus" aria-hidden="true"></i></button>
         </div>
       </div>
       <form id="queue-folder-form" class="queue-folder-form" hidden>
         <input name="name" maxlength="60" aria-label="Nome da pasta" placeholder="Nome da pasta" required>
         <button type="button" class="icon-button folder-look-trigger" popovertarget="folder-look" aria-label="Personalizar ícone e cor" title="Personalizar ícone e cor">
-          <i data-lucide="folder" aria-hidden="true"></i><span aria-hidden="true">⌄</span>
+          <i data-lucide="folder" aria-hidden="true"></i><i data-lucide="chevron-down" aria-hidden="true"></i>
         </button>
-        <button type="submit" class="icon-button" aria-label="Salvar pasta" title="Salvar pasta">✓</button>
+        <button type="submit" class="icon-button" aria-label="Salvar pasta" title="Salvar pasta"><i data-lucide="check" aria-hidden="true"></i></button>
         <input type="hidden" name="icon" value="folder">
         <input type="hidden" name="color" value="default">
         <div id="folder-look" popover aria-label="Aparência da pasta">
@@ -157,8 +158,12 @@
             <button type="button" data-list-view="covers" aria-label="Capas" title="Capas" aria-pressed="true"><i data-lucide="grid" aria-hidden="true"></i></button>
             <button type="button" data-list-view="compact" aria-label="Lista" title="Lista" aria-pressed="false"><i data-lucide="rows" aria-hidden="true"></i></button>
           </div>
-          <button type="button" class="icon-button" data-remove-titles aria-label="Remover selecionados" aria-hidden="true" disabled>
+          <span class="visually-hidden" role="status" data-selection-status></span>
+          <button type="button" class="icon-button" data-remove-titles aria-label="Remover selecionados" aria-keyshortcuts="Delete" aria-hidden="true" disabled>
             <i data-lucide="trash" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="icon-button" data-move-titles aria-label="Mover para pasta" hidden>
+            <i data-lucide="folder" aria-hidden="true"></i>
           </button>
         </div>
         </div>
@@ -174,11 +179,11 @@
             <div class="detail-progress" data-film-progress></div><p class="meta" data-film-credits hidden></p>
             <div class="detail-actions">
               <button type="button" class="primary" data-film-play><i data-lucide="play" aria-hidden="true"></i><span></span></button>
-              <button type="button" class="secondary" data-film-watched aria-pressed="false">Marcar como assistido</button>
+              <button type="button" class="icon-button watched-action" data-film-watched aria-label="Marcar como assistido" aria-pressed="false"><i data-lucide="check" aria-hidden="true"></i></button>
               <button type="button" class="icon-button list-star" data-film-queue aria-label="Adicionar à Minha lista" aria-pressed="false"><i data-lucide="star" aria-hidden="true"></i></button>
               <button type="button" class="letterboxd-link" data-film-letterboxd title="Abrir no Letterboxd" hidden>
                 <span class="letterboxd-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-                Letterboxd <span aria-hidden="true">↗</span>
+                Letterboxd <i data-lucide="arrow-up-right" aria-hidden="true"></i>
               </button>
               <button type="button" class="secondary" data-details-retry hidden>Tentar novamente</button>
             </div>
@@ -188,7 +193,7 @@
           <header class="episodes-heading">
             <h2 id="episodes-title">Episódios</h2>
             <select data-season aria-label="Temporada"></select>
-            <div class="episode-navigation"><button type="button" class="icon-button" data-episode-step="-1" aria-label="Episódios anteriores">‹</button><button type="button" class="icon-button" data-episode-step="1" aria-label="Próximos episódios">›</button></div>
+            <div class="episode-navigation"><button type="button" class="icon-button" data-episode-step="-1" aria-label="Episódios anteriores"><i data-lucide="chevron-left" aria-hidden="true"></i></button><button type="button" class="icon-button" data-episode-step="1" aria-label="Próximos episódios"><i data-lucide="chevron-right" aria-hidden="true"></i></button></div>
           </header>
           <div id="episode-rail" class="episodes" role="region" aria-labelledby="episodes-title"></div>
         </section>
@@ -221,9 +226,10 @@
         </div>
         <button type="button" class="tv-control" data-tv-fullscreen aria-label="Tela cheia"><i data-lucide="maximize" aria-hidden="true"></i></button>
       </div>
+      <span class="video-tooltip" data-video-tooltip data-video-controls data-overlay-panel aria-hidden="true" hidden><span data-overlay-text></span></span>
       </div>
       <section class="programming" aria-label="Programação do canal">
-        <div class="programming-heading"><h2 data-channel-title>TV ao vivo</h2><button type="button" class="channel-star" data-favorite aria-label="Adicionar canal aos favoritos" aria-pressed="false"><i data-lucide="star" aria-hidden="true"></i></button></div>
+        <div class="programming-heading"><h2 data-channel-title>TV ao vivo</h2><button type="button" class="channel-star" data-favorite aria-label="Adicionar canal aos favoritos" aria-pressed="false"><i data-lucide="star" aria-hidden="true"></i></button><button type="button" class="icon-button" data-open-guide aria-label="Guia de programação" title="Guia de programação" disabled><i data-lucide="list-video" aria-hidden="true"></i></button></div>
         <div class="current-show">
           <p><span>Agora</span> <time data-epg-now></time> <strong data-channel-program>Programação indisponível</strong></p>
           <div data-epg-progress hidden></div>
@@ -298,8 +304,12 @@
             <label for="initial-volume">Volume inicial<small>Usado ao abrir um vídeo ou canal.</small></label>
             <div class="settings-volume"><input id="initial-volume" type="range" min="0" max="100" step="1" data-default-volume><output for="initial-volume" data-default-volume-value></output></div>
           </div>
+          <label class="setting-row">Ao clicar fora do player <select data-player-backdrop-action><option value="pip">Janela flutuante (PiP)</option><option value="close">Fechar o vídeo</option></select></label>
           <label class="setting-row">Formato preferido de TV <select data-live-format><option value="auto">Automático</option><option value="m3u8">HLS</option><option value="ts">MPEG-TS</option></select></label>
           <label class="setting-row"><input type="checkbox" data-auto-watched> Marcar assistido automaticamente</label>
+          <label class="setting-row">Concluir filme perto do fim <select data-credits-window><option value="auto">Automático</option><option value="0">Créditos ou fim</option><option value="2">Até 2 min antes</option><option value="5">Até 5 min antes</option><option value="10">Até 10 min antes</option></select></label>
+          <label class="setting-row">Áudio preferido <select data-track-language="audio"><option value="">Automático</option></select></label>
+          <label class="setting-row">Legenda preferida <select data-track-language="subtitle"><option value="">Automático</option><option value="off">Desativar legendas</option></select></label>
           <label class="setting-row"><input type="checkbox" data-hide-watched> Ocultar assistidos no catálogo</label>
         </section>
         <section data-settings-panel="performance" hidden>
@@ -339,31 +349,40 @@
   <div class="photo vod-art" data-video-surface tabindex="-1" aria-label="Área do vídeo"></div>
   <header class="vod-header" data-video-controls>
     <form method="dialog"><button type="submit" class="icon-button" aria-label="Voltar"><i data-lucide="chevron-left" aria-hidden="true"></i></button></form><h2 id="cinenauta-vod-title" data-overlay-text></h2>
-    <button type="button" class="icon-button" data-close-vod aria-label="Fechar player" title="Fechar player"><i data-lucide="close" aria-hidden="true"></i></button>
+    <button type="button" class="icon-button" data-close-vod aria-label="Fechar player"><i data-lucide="close" aria-hidden="true"></i></button>
   </header>
-    <div class="vod-message" data-video-controls><button type="button" class="icon-button" data-vod-paused aria-label="Continuar" title="Continuar" hidden><i data-lucide="play" aria-hidden="true"></i></button><span class="vod-spinner" aria-hidden="true" hidden></span><p data-vod-status role="status" data-overlay-text>Abrindo vídeo…</p><button type="button" class="primary" data-vod-action hidden><span data-overlay-label></span></button></div>
-  <div class="dialog-body vod-overlay" data-video-controls>
+    <div class="vod-message" data-video-controls><button type="button" class="icon-button" data-vod-paused aria-label="Continuar" hidden><i data-lucide="play" aria-hidden="true"></i></button><span class="vod-spinner" aria-hidden="true" hidden></span><p data-vod-status role="status" data-overlay-text>Abrindo vídeo…</p><button type="button" class="primary" data-vod-action hidden><span data-overlay-label></span></button></div>
+  <div class="vod-overlay" data-video-controls>
     <div class="vod-controls">
       <label class="vod-time"><input type="range" min="0" value="0" aria-label="Minutagem da reprodução"></label>
       <div class="vod-transport">
-        <button type="button" class="icon-button" data-vod-skip="-10" aria-label="Voltar 10 segundos"><i data-lucide="rewind" aria-hidden="true"></i><span aria-hidden="true" data-overlay-label>10</span></button>
-        <button type="button" class="icon-button" data-vod-toggle aria-label="Pausar"><i data-vod-toggle-icon data-lucide="pause" aria-hidden="true"></i></button>
-        <button type="button" class="icon-button" data-vod-skip="10" aria-label="Avançar 10 segundos"><i data-lucide="rewind" aria-hidden="true"></i><span aria-hidden="true" data-overlay-label>10</span></button>
-        <button type="button" class="icon-button" data-vod-mute aria-label="Silenciar" aria-pressed="false"><i data-vod-volume-icon data-lucide="volume-2" aria-hidden="true"></i></button>
+        <button type="button" class="icon-button" data-vod-skip="-10" aria-label="Voltar 10 segundos" aria-keyshortcuts="J"><i data-lucide="rewind" aria-hidden="true"></i><span aria-hidden="true" data-overlay-label>10</span></button>
+        <button type="button" class="icon-button" data-vod-toggle aria-label="Pausar" aria-keyshortcuts="K"><i data-vod-toggle-icon data-lucide="pause" aria-hidden="true"></i></button>
+        <button type="button" class="icon-button" data-vod-skip="10" aria-label="Avançar 10 segundos" aria-keyshortcuts="L"><i data-lucide="rewind" aria-hidden="true"></i><span aria-hidden="true" data-overlay-label>10</span></button>
+        <button type="button" class="icon-button" data-vod-next aria-label="Próximo episódio" hidden><i data-lucide="skip-forward" aria-hidden="true"></i></button>
+        <button type="button" class="icon-button" data-vod-mute aria-label="Silenciar" aria-keyshortcuts="M" aria-pressed="false"><i data-vod-volume-icon data-lucide="volume-2" aria-hidden="true"></i></button>
         <label class="vod-volume"><input type="range" min="0" max="100" data-vod-volume aria-label="Volume"></label>
         <span class="vod-clock" data-overlay-text><output data-vod-position>0:00</output><span aria-hidden="true"> / </span><span data-vod-duration>0:00</span></span>
       </div>
       <div class="vod-tools">
         <button type="button" class="icon-button" data-tracks aria-label="Áudio e legendas" aria-expanded="false"><i data-lucide="subtitles" aria-hidden="true"></i></button>
         <button type="button" class="icon-button" data-vod-pip aria-label="Janela flutuante (PiP)"><i data-lucide="picture-in-picture" aria-hidden="true"></i></button>
-        <button type="button" class="icon-button" data-expand-vod aria-label="Tela cheia"><i data-vod-fullscreen-icon data-lucide="maximize" aria-hidden="true"></i></button>
+        <button type="button" class="icon-button" data-expand-vod aria-label="Tela cheia" aria-keyshortcuts="F"><i data-vod-fullscreen-icon data-lucide="maximize" aria-hidden="true"></i></button>
       </div>
     </div>
   </div>
     <div class="track-controls" data-video-controls data-overlay-panel hidden>
       <section><h3 data-overlay-text>Áudio</h3><div class="track-options" data-audio></div></section>
       <section><h3 data-overlay-text>Legendas</h3><div class="track-options" data-subtitles></div></section>
+      <div class="track-adjustments">
+        <button type="button" class="settings-text-action" data-open-subtitle><i data-lucide="folder" aria-hidden="true"></i><span data-overlay-label>Abrir legenda externa</span></button>
+        <div class="track-delay-row"><span data-overlay-text>Atraso do áudio</span><button type="button" data-track-delay="audio" data-step="-100"><i data-lucide="minus" aria-hidden="true"></i></button><output data-track-delay-value="audio" data-overlay-text>0 ms</output><button type="button" data-track-delay="audio" data-step="100"><i data-lucide="plus" aria-hidden="true"></i></button></div>
+        <div class="track-delay-row"><span data-overlay-text>Atraso da legenda</span><button type="button" data-track-delay="subtitle" data-step="-100"><i data-lucide="minus" aria-hidden="true"></i></button><output data-track-delay-value="subtitle" data-overlay-text>0 ms</output><button type="button" data-track-delay="subtitle" data-step="100"><i data-lucide="plus" aria-hidden="true"></i></button></div>
+        <p role="status" data-track-status data-overlay-text hidden></p>
+        <output class="playback-metrics" data-playback-metrics data-overlay-text hidden></output>
+      </div>
     </div>
+    <span class="video-tooltip" data-video-tooltip data-video-controls data-overlay-panel aria-hidden="true" hidden><span data-overlay-text></span></span>
   </div>
 </dialog>
 <dialog data-tour-dialog aria-labelledby="tour-title">
@@ -409,6 +428,7 @@
     <form data-playlist-form>
       <label>Nome da lista <input name="name" placeholder="Ex. Canais de notícias" maxlength="60" autocomplete="off"></label>
       <label>Endereço da lista <input name="location" type="url" placeholder="https://servidor/lista.m3u" required></label>
+      <label>Guia XMLTV (opcional) <input name="guide" type="url" placeholder="https://servidor/guia.xml"></label>
       <label class="remember"><input name="remember" type="checkbox" checked> Lembrar neste computador</label>
       <p role="status" data-playlist-status hidden></p>
       <div class="source-form-actions">
@@ -425,6 +445,47 @@
     <p data-rename-source-status role="status" hidden></p>
     <div class="source-form-actions"><button type="button" class="settings-text-action" data-cancel-source-edit>Cancelar</button><button type="submit" class="primary">Salvar</button></div>
   </form>
+</dialog>
+<dialog data-home-list-dialog aria-labelledby="home-list-title">
+  <div class="dialog-body">
+    <div class="source-dialog-heading"><h2 id="home-list-title"></h2><form method="dialog">
+      <button type="submit" class="icon-button" aria-label="Fechar"><i data-lucide="close" aria-hidden="true"></i></button>
+    </form></div>
+    <ul class="home-list-items" data-home-list-items></ul>
+  </div>
+</dialog>
+<dialog data-tv-guide-dialog aria-labelledby="tv-guide-title">
+  <div class="dialog-body">
+    <div class="source-dialog-heading"><h2 id="tv-guide-title" tabindex="-1">Guia de programação</h2><form method="dialog">
+      <button type="submit" class="icon-button" aria-label="Fechar"><i data-lucide="close" aria-hidden="true"></i></button>
+    </form></div>
+    <div class="guide-tabs" role="group" aria-label="Visualização">
+      <button type="button" class="settings-text-action" data-guide-view="channel" aria-pressed="true">Canal</button>
+      <button type="button" class="settings-text-action" data-guide-view="grid" aria-pressed="false">Grade de horários</button>
+    </div>
+    <p data-guide-channel></p><p data-guide-status role="status"></p>
+    <ol class="schedule-list" data-guide-entries></ol>
+    <div class="schedule-scroll" data-guide-grid hidden></div>
+  </div>
+</dialog>
+<dialog data-queue-actions aria-labelledby="queue-actions-title">
+  <div class="dialog-body">
+    <div class="source-dialog-heading"><h2 id="queue-actions-title" tabindex="-1"></h2><form method="dialog">
+      <button type="submit" class="icon-button" aria-label="Fechar"><i data-lucide="close" aria-hidden="true"></i></button>
+    </form></div>
+    <button type="button" class="settings-text-action" data-select-title></button>
+    <form data-move-to-folder>
+      <label class="setting-row">Mover para pasta <select data-destination-folder></select></label>
+      <button type="submit" class="settings-text-action">Mover</button>
+    </form>
+    <form data-reorder-title>
+      <label class="setting-row">Reordenar <select data-title-order>
+        <option value="previous">Antes do anterior</option><option value="next">Depois do próximo</option>
+        <option value="first">No início</option><option value="last">No fim</option>
+      </select></label>
+      <button type="submit" class="settings-text-action">Aplicar</button>
+    </form>
+  </div>
 </dialog>
 <dialog data-quick-categories aria-labelledby="quick-categories-title">
   <form class="dialog-body" data-quick-form>
@@ -449,4 +510,3 @@
   </div>
 </dialog>
 </section></body></html>
-

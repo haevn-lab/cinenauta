@@ -1,5 +1,7 @@
 window.drawVideoControls = (() => {
   const icons = new Map();
+  const cachedFrames = new WeakMap();
+  let iconRevision = 0;
   const iconCanvas = document.createElement("canvas");
   const canvas = document.createElement("canvas");
 
@@ -8,6 +10,7 @@ window.drawVideoControls = (() => {
     if (!src) return null;
     if (!icons.has(src)) {
       const image = new Image();
+      image.onload=()=>{iconRevision++;};
       image.src = src;
       icons.set(src,image);
     }
@@ -44,6 +47,8 @@ window.drawVideoControls = (() => {
   function focus(context,node,x,y,width,height) {
     if (!node.matches(":focus-visible")) return;
     const length = node.matches("input") ? Math.min(width-4,32) : Math.min(width-4,16);
+    context.fillStyle = "#070c18";
+    context.fillRect(x+(width-length)/2-1,y+height-5,length+2,4);
     context.fillStyle = "#a6e6f3";
     context.shadowColor = "#000";
     context.shadowBlur = 3;
@@ -57,10 +62,11 @@ window.drawVideoControls = (() => {
     context.fillStyle = "#00000001"; // A near-invisible hit area for the native window.
     if (!button.disabled) context.fillRect(x,y,width,height);
     context.globalAlpha = button.disabled ? .45 : 1;
-    if (button.matches(".primary,.secondary")) {
-      context.fillStyle = button.matches(".primary") ? "#69e7ff" : "#17354d";
+    if (button.matches(".primary,.secondary,.vod-frame .icon-button")) {
+      const style = getComputedStyle(button);
+      context.fillStyle = style.backgroundColor;
       context.beginPath();
-      context.roundRect(x,y,width,height,7);
+      context.roundRect(x,y,width,height,parseFloat(style.borderTopLeftRadius) || 0);
       context.fill();
     }
     for (const node of button.querySelectorAll("i[data-lucide]")) {
@@ -70,13 +76,14 @@ window.drawVideoControls = (() => {
       iconCanvas.width=Math.ceil(w*scale);
       iconCanvas.height=Math.ceil(h*scale);
       const icon = iconCanvas.getContext("2d");
-      if (getComputedStyle(node).transform !== "none") {
+      const style = getComputedStyle(node);
+      if (style.transform !== "none") {
         icon.translate(iconCanvas.width,0);
         icon.scale(-1,1);
       }
       icon.drawImage(image,0,0,iconCanvas.width,iconCanvas.height);
       icon.globalCompositeOperation = "source-in";
-      icon.fillStyle = button.matches("[aria-pressed=true],[aria-expanded=true]") ? "#a6e6f3" : "#fff";
+      icon.fillStyle = style.color;
       icon.fillRect(0,0,iconCanvas.width,iconCanvas.height);
       context.shadowColor = "#000";
       context.shadowBlur = 4;
@@ -97,13 +104,21 @@ window.drawVideoControls = (() => {
     const fraction = (Number(node.value)-Number(node.min)) / (Number(node.max)-Number(node.min) || 1);
     const center = y+height/2;
     const marker = x+6+(width-12)*fraction;
+    const isVod = Boolean(node.closest(".vod-overlay"));
+    const thickness = isVod ? 3 : 4;
     context.globalAlpha = node.disabled ? .45 : 1;
     context.shadowColor = "#000";
     context.shadowBlur = 4;
-    context.fillStyle = "#ffffff8c";
-    context.fillRect(x+6,center-2,width-12,4);
+    context.fillStyle = isVod ? "#ffffff65" : "#ffffff8c";
+    context.beginPath();
+    context.roundRect(x+6,center-thickness/2,width-12,thickness,thickness/2);
+    context.fill();
     context.fillStyle = "#69e7ff";
-    context.fillRect(x+6,center-2,Math.max(0,marker-x-6),4);
+    if (marker>x+6) {
+      context.beginPath();
+      context.roundRect(x+6,center-thickness/2,marker-x-6,thickness,thickness/2);
+      context.fill();
+    }
     context.beginPath();
     context.arc(marker,center,5,0,2*Math.PI);
     context.fill();
@@ -116,9 +131,28 @@ window.drawVideoControls = (() => {
     const frames = [];
     for (const [index,overlay] of controls.entries()) {
       const box = overlay.getBoundingClientRect();
-      if (!box.width || !box.height || getComputedStyle(overlay).visibility==="hidden") continue;
+      const style=getComputedStyle(overlay);
+      if (!box.width || !box.height || style.visibility==="hidden") continue;
       const left = Math.floor(box.left*scale);
       const top = Math.floor(box.top*scale);
+      const nodes=[...overlay.querySelectorAll("button,input[type=range],[data-overlay-text]")];
+      const animation=overlay.matches(".vod-loading") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const signature=JSON.stringify([index,scale,left,top,box.width,box.height,iconRevision,overlay.className,
+        animation ? Math.floor(performance.now()/90) : 0,
+        nodes.map(node=>[node.hidden,node.matches(":focus-visible"),node.matches(":hover"),node.disabled,node.value,
+          node.matches("button") ? getComputedStyle(node).backgroundColor : null,
+          node.getAttribute("aria-pressed"),node.getAttribute("aria-expanded"),node.textContent,
+          [...node.querySelectorAll("i[data-lucide]")].map(icon=>{
+            if (icon.closest("[hidden]")) return null;
+            const style=getComputedStyle(icon);
+            return [icon.style.getPropertyValue("--icon"),style.color,style.scale];
+          })]),
+        overlay.matches("[data-overlay-text]") ? overlay.textContent : ""]);
+      const saved=cachedFrames.get(overlay);
+      if (saved?.signature===signature) {
+        frames.push(saved.frame);
+        continue;
+      }
       canvas.width = Math.ceil(box.right*scale)-left;
       canvas.height = Math.ceil(box.bottom*scale)-top;
       const origin = {x:left/scale,y:top/scale};
@@ -133,8 +167,8 @@ window.drawVideoControls = (() => {
           context.arc(box.width/2,box.height/2,box.width/2-2,start,end);
           context.stroke();
         }
-      } else if (overlay.matches("[data-overlay-panel],.vod-message")) {
-        context.fillStyle = "#101a30f5";
+      } else if (overlay.matches("[data-overlay-panel],.vod-message:not(:has([data-vod-paused]:not([hidden])))")) {
+        context.fillStyle = getComputedStyle(overlay).backgroundColor;
         context.beginPath();
         context.roundRect(0,0,box.width,box.height,8);
         context.fill();
@@ -144,15 +178,16 @@ window.drawVideoControls = (() => {
         context.roundRect(0,0,box.width,box.height,6);
         context.fill();
       }
-      for (const node of overlay.querySelectorAll("button,input[type=range],[data-overlay-text]")) {
+      for (const node of nodes) {
         if (node.matches("button")) paintButton(context,node,origin,scale);
         else if (node.matches("input")) paintRange(context,node,origin);
         else if (!overlay.matches(".vod-loading")) text(context,node,origin);
       }
       if (overlay.matches("[data-overlay-text]")) text(context,overlay,origin);
-      frames.push([index,left,top,canvas.toDataURL().split(",",2)[1]]);
+      const frame=[index,left,top,canvas.toDataURL().split(",",2)[1]];
+      cachedFrames.set(overlay,{signature,frame});
+      frames.push(frame);
     }
     return frames;
   };
 })();
-

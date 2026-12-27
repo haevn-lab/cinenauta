@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 from time import time
 import zlib
 
-from m3u import MAX_BYTES, M3U
+from m3u import MAX_PLAYLIST_BYTES, M3U
 from watch_history import account_key
 from xtream import Xtream
 
@@ -96,6 +96,7 @@ class PlaylistProfile(XtreamProfile):
 
 
 SOURCE_LABELS = {"xtream": "Xtream Codes", "m3u": "Lista M3U"}
+MAX_COMPRESSED_PLAYLIST_BYTES = 32 * 1024 * 1024
 
 
 def source_client(record):
@@ -128,8 +129,10 @@ class SourceProfiles(XtreamProfile):
 
     def remember_playlist(self, identifier, snapshot):
         data, base = snapshot
-        value = zlib.compress(base.encode("utf-8") + b"\0" + data, level=3)
-        if len(value) <= 4*1024*1024:
+        compressor = zlib.compressobj(level=3)
+        value = compressor.compress(base.encode("utf-8") + b"\0")
+        value += compressor.compress(data) + compressor.flush()
+        if len(value) <= MAX_COMPRESSED_PLAYLIST_BYTES:
             write_protected(self.playlist_cache_path(identifier), value)
 
     def read_playlist(self, identifier):
@@ -137,15 +140,15 @@ class SourceProfiles(XtreamProfile):
         if time() - path.stat().st_mtime > 30*86400:
             return None
         with path.open("rb") as file:
-            encrypted = file.read(5*1024*1024)
+            encrypted = file.read(MAX_COMPRESSED_PLAYLIST_BYTES + 1024 * 1024)
             if file.read(1):
                 return None
         stream = zlib.decompressobj()
-        value = stream.decompress(protect(encrypted, decrypt=True), MAX_BYTES + 8193)
+        value = stream.decompress(protect(encrypted, decrypt=True), MAX_PLAYLIST_BYTES + 8193)
         if not stream.eof:
             return None
         base, separator, content = value.partition(b"\0")
-        return (content, base.decode("utf-8")) if separator and len(content) <= MAX_BYTES else None
+        return (content, base.decode("utf-8")) if separator and len(content) <= MAX_PLAYLIST_BYTES else None
 
     def load(self):
         stored = self.read()

@@ -32,11 +32,11 @@ from player import MediaOpenError, Player, State
 from tmdb_catalog import catalog_status
 from video_overlay import VideoOverlay, win_function
 from watch_history import WatchHistory, WatchSession, account_key
-from xtream import Channel, Title, Xtream
+from xtream import Channel, Title, Xtream, XtreamAccountError
 from xtream_profile import SOURCE_LABELS, SourceProfiles, XtreamProfile, source_client, source_record
 
 NETWORK_ERRORS = (OSError, ValueError, HTTPException)
-VERSION = "0.3.4"
+VERSION = "0.3.5"
 RELEASES = "https://github.com/haevn-lab/cinenauta/releases"
 LATEST_RELEASE = "https://api.github.com/repos/haevn-lab/cinenauta/releases/latest"
 HOME_NETWORKS = ("globo", "sbt", "record", "band", "sportv", "cnn brasil", "hbo",
@@ -87,6 +87,18 @@ def error_message(error):
     if isinstance(error, HTTPError):
         return f"O servidor respondeu com HTTP {error.code}."
     return "Não foi possível concluir a solicitação ao provedor."
+
+
+def provider_error(error):
+    if isinstance(error, HTTPError):
+        if error.code in (401, 403):
+            return {"error": "O servidor recusou o acesso. Confira os dados da fonte."}
+        unavailable = error.code in (404, 408, 429) or 500 <= error.code < 600
+    else:
+        unavailable = isinstance(error, (OSError, HTTPException, json.JSONDecodeError))
+    if unavailable:
+        return {"error": "Não conseguimos baixar as informações.", "providerUnavailable": True}
+    return {"error": error_message(error)}
 
 
 def letterboxd_url(title, info=None, matched_tmdb=""):
@@ -255,9 +267,16 @@ class Desktop:
         return {"error": "Não foi possível abrir a versão no navegador."}
 
     def connect(self, server, user, password, remember, name=""):
+        if not user.strip() or not password:
+            return {"error": "Preencha o usuário e a senha.", "field": "user" if not user.strip() else "password"}
         try:
             client = Xtream(server, user.strip(), password)
+        except ValueError:
+            return {"error": "Informe um endereço HTTP ou HTTPS válido para o servidor.", "field": "server"}
+        try:
             return self._add_source(client, remember, name)
+        except XtreamAccountError as error:
+            return {"error": str(error)}
         except NETWORK_ERRORS as error:
             return {"error": error_message(error)}
 
@@ -322,16 +341,17 @@ class Desktop:
 
     def _add_source(self, client, remember, name):
         record = source_record(client, name)
-        result = self._launch_source(client, record["name"])
-        if remember:
+        result = self._launch_source(client, record["name"], cache=False)
+        if remember and result.get("connected"):
             try:
                 self._write_source(record)
-                self._cache_playlist(client, record["id"])
             except NETWORK_ERRORS:
                 result["notice"] = "Fonte aberta. Não foi possível salvá-la."
+        if result.get("connected"):
+            self._cache_playlist(client, record["id"])
         return result
 
-    def _launch_source(self, client, name, restore=False):
+    def _launch_source(self, client, name, restore=False, cache=True):
         cached = None
         if isinstance(client, M3U):
             if restore and client.mode == "url":
@@ -342,12 +362,17 @@ class Desktop:
                 except (OSError, ValueError, zlib.error):
                     cached = None
                     client = M3U(client.mode, client.location, client.explicit_guide)
-            if not cached:
+        try:
+            if isinstance(client, M3U) and not cached:
                 client.load()
-        result = self._connect(client, defer_channels=restore and isinstance(client, Xtream))
+            result = self._connect(client, defer_channels=restore and isinstance(client, Xtream))
+        except (OSError, HTTPException, json.JSONDecodeError) as error:
+            if isinstance(client, M3U) and client.mode == "file":
+                raise
+            return {"connected": False, **provider_error(error)}
         if cached:
             result["cachedSections"] = ["TV ao vivo", *HOME_CATALOGS]
-        else:
+        elif cache:
             self._cache_playlist(client, result["profile"])
         with self.lock:
             self.source_name = name
@@ -363,6 +388,8 @@ class Desktop:
             if record is None:
                 return {"error": "Essa fonte não está salva."}
             result = self._open_saved_source(record)
+            if not result.get("connected"):
+                return result
             try:
                 self._write_source(record)
             except NETWORK_ERRORS:
@@ -446,6 +473,7 @@ class Desktop:
         snapshot = getattr(client, "snapshot", None)
         if not isinstance(client, M3U) or not snapshot:
             return
+        del client.snapshot
         try:
             with self.source_lock:
                 if any(record["id"] == account for record in self.source_profiles.load()["entries"]):
@@ -520,7 +548,7 @@ class Desktop:
             _, account, catalog = self._catalog(section, bool(refresh))
             favorites, progress = self._history(account, section)
         except NETWORK_ERRORS as error:
-            return {"items": [], "error": error_message(error)}
+            return {"items": [], **provider_error(error)}
         return {"items": self._catalog_rows(catalog, favorites, progress, account, section)}
 
     def _catalog_rows(self, catalog, favorites, progress, account, section):
@@ -531,7 +559,13 @@ class Desktop:
             watched, series = {}, {}
         items = []
         for item in catalog.values():
-            latest = next(iter(progress.get(item.stream_id, {}).values()), None)
+            positions = progress.get(item.stream_id, {})
+            media, latest = next(iter(positions.items()), (None, None))
+            if section == "Séries" and item.stream_id not in watched:
+                media, latest = next(((key, position) for key, position in positions.items() if position.resume),
+                                     (media, latest))
+            episode = (self.episodes.get(item.stream_id, {}).get(media)
+                       if section == "Séries" and self.account == account else None)
             items.append({"id": item.stream_id, "name": item.name, "category": item.category,
                           "cover": image_url(item.cover), "backdrop": image_url(getattr(item, "backdrop", "")),
                           "year": getattr(item, "year", 0),
@@ -543,7 +577,9 @@ class Desktop:
                           "newEpisodes": series.get(item.stream_id, ("", 0, False))[2],
                           "last": latest.watched_at // 1_000_000 if latest else 0,
                           "progress": latest.fraction if latest else 0,
-                          "remaining": max(0, latest.length - latest.time) if latest else 0})
+                          "remaining": max(0, latest.length - latest.time) if latest else 0,
+                          "resumeEpisode": {"season": episode.season_number, "number": episode.episode_number}
+                          if episode and episode.episode_number > 0 else None})
         return items
 
     def refresh_home_catalogs(self):
@@ -605,6 +641,35 @@ class Desktop:
         try:
             self.history.mark_episode_watched(account, identifier, episode_id, episode.duration, bool(enabled))
             return self.details("Séries", identifier)
+        except (OSError, sqlite3.Error):
+            return {"error": "Não foi possível atualizar o histórico."}
+
+    def mark_season_watched(self, identifier, season):
+        if not isinstance(identifier, str) or type(season) is not int:
+            return {"error": "Temporada ou histórico indisponível."}
+        with self.lock:
+            account = self.account
+            title = self.catalogs.get("Séries", {}).get(identifier)
+            episodes = tuple(self.episodes.get(identifier, {}).values())
+        selected = tuple((episode.stream_id, episode.duration) for episode in episodes if episode.season_number == season)
+        if not self.history or not account or not title or not selected:
+            return {"error": "Temporada ou histórico indisponível."}
+        episode_ids = {episode.stream_id for episode in episodes}
+        selected_ids = {media for media, _ in selected}
+
+        def mark():
+            self.history.mark_season_watched(account, identifier, selected, episode_ids, title.added)
+            watch = self.watch
+            if (watch and (watch.account, watch.section, watch.title) == (account, "Séries", identifier)
+                    and watch.media in selected_ids):
+                watch.completed = True
+
+        try:
+            self.worker.submit(mark).result()
+            if self.account != account:
+                return {}
+            item = self._catalog_rows({identifier: title}, *self._history(account, "Séries"), account, "Séries")[0]
+            return {"details": self.details("Séries", identifier), "item": item}
         except (OSError, sqlite3.Error):
             return {"error": "Não foi possível atualizar o histórico."}
 
@@ -708,7 +773,7 @@ class Desktop:
                 detail, episodes, genre, film_link = cached
             favorites, progress = self._history(account, section)
         except (KeyError, *NETWORK_ERRORS) as error:
-            return {"error": error_message(error)}
+            return provider_error(error)
         summary, cast, cover, credits, backdrop, tmdb_id = detail
         watched = progress.get(identifier, {})
         movie = watched.get(identifier)
@@ -749,14 +814,14 @@ class Desktop:
             return {}
         with self.lock:
             cached = self.details_cache.get(("Séries", identifier))
-        if not tmdb_available() or not cached or not cached[0][5]:
+        if not cached or not cached[0][5]:
             return {}
         if not any(episode.season_number == season for episode in cached[1]):
             return {}
         try:
             return season_stills(cached[0][5], season)
         except NETWORK_ERRORS:
-            return {}
+            return {"error": "Falha ao carregar"}
 
     def portraits(self, section, identifier, requested):
         if not isinstance(requested, list):
@@ -1459,6 +1524,7 @@ class Desktop:
         pip.ShowInTaskbar = False
         pip.FormBorderStyle = getattr(FormBorderStyle, "None")
         pip.StartPosition = FormStartPosition.Manual
+        pip.BackColor = Color.Black
         pip.ClientSize = Size(416, 234)
         pip.KeyPreview = True
         area = Screen.FromControl(self.window.native).WorkingArea
@@ -1753,7 +1819,7 @@ class Desktop:
             return horizontal, vertical
 
         def cursor_at(x, y):
-            horizontal, vertical = edges_at(x, y)
+            horizontal, vertical = gesture[2] if moving_window else edges_at(x, y)
             if horizontal and vertical:
                 return "resize-nwse" if horizontal == vertical else "resize-nesw"
             if horizontal:
@@ -1764,56 +1830,78 @@ class Desktop:
 
         gesture = None
         dragging = False
+        moving_window = False
+        layout_pending = False
+        drag_threshold = SystemInformation.DragSize
+
+        def finish_gesture(show_controls=False):
+            nonlocal gesture, dragging, moving_window
+            moved = moving_window
+            gesture = None
+            dragging = moving_window = False
+            timeline_state["preview"] = None
+            hover_timer.Interval = 30
+            if moved and self.pip_active:
+                position_controls()
+            if show_controls and self.pip_active:
+                reveal_controls()
 
         def gesture_input(action, x, y):
-            nonlocal gesture, dragging
+            nonlocal gesture, dragging, moving_window
             if action == "down":
                 controls.Activate()
                 edges = edges_at(x, y)
                 button = control_at(x, y) if edges == (0, 0) else None
                 leave_keyboard_navigation()
                 reveal_controls()
-                gesture = (pip.PointToScreen(Point(x, y)), pip.Bounds, edges, button)
+                box = pip.Bounds
+                gesture = (pip.PointToScreen(Point(x, y)), box, edges, button,
+                           Screen.FromRectangle(box).WorkingArea if edges != (0, 0) else None)
+                hover_timer.Interval = 16
                 if button == timeline:
                     scrub_timeline(x - timeline.Left)
-                dragging = False
                 return
             if gesture is None:
                 return
             if action == "cancel":
-                gesture = None
-                dragging = False
-                timeline_state["preview"] = None
+                finish_gesture()
                 return
-            start, box, (horizontal, vertical), button = gesture
+            start, box, (horizontal, vertical), button, resize_area = gesture
             if button == timeline:
                 scrub_timeline(x - timeline.Left, action == "up")
                 if action == "up":
-                    gesture = None
+                    finish_gesture()
                 return
             cursor = pip.PointToScreen(Point(x, y))
             dx, dy = cursor.X - start.X, cursor.Y - start.Y
-            threshold = SystemInformation.DragSize
-            dragging |= abs(dx) >= max(3, threshold.Width // 2) or abs(dy) >= max(3, threshold.Height // 2)
+            dragging |= (abs(dx) >= max(3, drag_threshold.Width // 2)
+                         or abs(dy) >= max(3, drag_threshold.Height // 2))
             if dragging and button is None:
-                if horizontal or vertical:
-                    work = Screen.FromRectangle(box).WorkingArea
-                    pip.Bounds = Rectangle(*resize_pip((box.X, box.Y, box.Width, box.Height),
-                                                       (work.X, work.Y, work.Width, work.Height),
-                                                       self.pip_aspect, (horizontal, vertical), dx, dy))
+                if not moving_window:
+                    moving_window = True
+                    # Capture stays on the input window while the video moves independently.
+                    set_controls_visible(False)
+                    self.pip_control_input.sync_cursor()
+                if resize_area is not None:
+                    work = resize_area
+                    bounds = Rectangle(*resize_pip((box.X, box.Y, box.Width, box.Height),
+                                                   (work.X, work.Y, work.Width, work.Height),
+                                                   self.pip_aspect, (horizontal, vertical), dx, dy))
+                    if bounds != pip.Bounds:
+                        pip.Bounds = bounds
                 else:
                     work = Screen.FromPoint(cursor).WorkingArea
-                    pip.Location = Point(max(work.Left, min(box.Left + dx, work.Right - box.Width)),
-                                         max(work.Top, min(box.Top + dy, work.Bottom - box.Height)))
+                    location = Point(max(work.Left, min(box.Left + dx, work.Right - box.Width)),
+                                     max(work.Top, min(box.Top + dy, work.Bottom - box.Height)))
+                    if location != pip.Location:
+                        pip.Location = location
             if action == "up":
-                reveal_controls()
                 if not dragging and not horizontal and not vertical:
                     if button is None:
                         notify("pause")
                     elif button == control_at(x, y):
                         button.PerformClick()
-                gesture = None
-                dragging = False
+                finish_gesture(show_controls=True)
 
         self.pip_control_input = VideoOverlay(pip.Handle.ToInt64(), cursor_at=cursor_at, on_gesture=gesture_input)
         hover_timer = Timer()
@@ -1821,14 +1909,16 @@ class Desktop:
 
         def update_hover(_sender, _event):
             nonlocal pointer_position, hovered_control, tooltip_at
-            if gesture is not None:
-                pointer = self.pip_control_input.pointer(captured=True)
-                if pointer:
-                    gesture_input("move" if pointer[2] else "up", *pointer[:2])
-                    if not pointer[2]:
-                        self.pip_control_input.release_input()
-            # Check the PiP bounds even when a different PiP layer is under the cursor.
+            # Sample captured motion once per tick instead of relaying each WM_MOUSEMOVE.
             pointer = self.pip_control_input.pointer(captured=True)
+            if gesture is not None and pointer:
+                gesture_input("move" if pointer[2] else "up", *pointer[:2])
+                if not pointer[2]:
+                    self.pip_control_input.release_input()
+            if moving_window:
+                return
+            if layout_pending:
+                position_controls()
             position = (pointer[:2] if pointer and 0 <= pointer[0] < pip.ClientSize.Width
                         and 0 <= pointer[1] < pip.ClientSize.Height else None)
             if position != pointer_position:
@@ -1882,7 +1972,8 @@ class Desktop:
         controls.Disposed += dispose_fonts
 
         def position_controls(*_):
-            nonlocal clock_bounds
+            nonlocal clock_bounds, layout_pending
+            layout_pending = False
             controls.ClientSize = pip.ClientSize
             width, height = pip.ClientSize.Width, pip.ClientSize.Height
             play, restore, close = self.pip_buttons[:3]
@@ -1912,18 +2003,23 @@ class Desktop:
 
         self.position_pip_controls = position_controls
 
+        def queue_position_controls(*_):
+            nonlocal layout_pending
+            layout_pending = True
+
         def fit_aspect(aspect):
+            if moving_window:
+                return
             area = Screen.FromRectangle(pip.Bounds).WorkingArea
             preferred = min(416, round(300 * aspect)) if self.pip_aspect != aspect else pip.Width
             width, height = pip_size(aspect, preferred, area.Width, area.Height)
             self.pip_aspect = aspect
             pip.Bounds = Rectangle(max(area.Left, min(pip.Right - width, area.Right - width)),
                                    max(area.Top, min(pip.Bottom - height, area.Bottom - height)), width, height)
-            position_controls()
 
         self.fit_pip_aspect = fit_aspect
-        pip.LocationChanged += position_controls
-        pip.ClientSizeChanged += position_controls
+        pip.LocationChanged += queue_position_controls
+        pip.ClientSizeChanged += queue_position_controls
 
     def _attach_panel(self):
         from System.Drawing import Color, Icon
@@ -1985,7 +2081,8 @@ class Desktop:
                       self.set_playback_preferences, self.open_subtitle, self.adjust_track_delay,
                       self.fullscreen, self.set_vod_fullscreen, self.set_vod_pip, self.update_pip_playback, self.place_video,
                       self.video_pointer, self.present_video_overlay, self.highlight_accent, self.refresh_home_catalogs,
-                      self.home_trending, self.mark_watched, self.mark_episode_watched, self.set_auto_watched, self.search_cast,
+                      self.home_trending, self.mark_watched, self.mark_episode_watched, self.mark_season_watched,
+                      self.set_auto_watched, self.search_cast,
                       self.refresh_series_updates, self.watch_queue, self.change_queue, self.organize_queue,
                       self.metadata_settings, self.open_letterboxd, self.episode_artwork, self.portraits)
         window.expose(self.sources, self.use_saved_source, self.add_playlist_url, self.add_playlist_file,

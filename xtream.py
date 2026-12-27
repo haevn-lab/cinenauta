@@ -73,6 +73,10 @@ def media_extension(item):
     return value if value.isascii() and value.isalnum() else "mp4"
 
 
+class XtreamAccountError(ValueError):
+    """The provider returned an account that cannot connect."""
+
+
 class Xtream:
     def __init__(self, server, username, password):
         parts = urlsplit(server.strip())
@@ -103,10 +107,12 @@ class Xtream:
     def preferred_output(self):
         account = self.request()
         profile = account.get("user_info") if isinstance(account, dict) else None
-        if not isinstance(profile, dict) or str(profile.get("auth")).lower() not in ("1", "true"):
+        if not isinstance(profile, dict):
             raise ValueError("O servidor não aceitou a conexão. Confira os dados.")
+        if str(profile.get("auth")).lower() not in ("1", "true"):
+            raise XtreamAccountError("O servidor não aceitou o usuário ou a senha. Confira os dados.")
         if str(profile.get("status", "Active")).lower() != "active":
-            raise ValueError("A conta está inativa no servidor.")
+            raise XtreamAccountError("A conta está inativa no servidor.")
         formats = profile.get("allowed_output_formats")
         return "ts" if isinstance(formats, list) and "m3u8" not in formats and "ts" in formats else "m3u8"
 

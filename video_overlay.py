@@ -111,9 +111,10 @@ class VideoOverlay:
         cursor = w.POINT()
         if not get_cursor(c.byref(cursor)):
             return None
-        target = window_at(cursor)
-        if not captured and (not target or root_owner(target, 3) != self.owner):
-            return None
+        if not captured:
+            target = window_at(cursor)
+            if not target or root_owner(target, 3) != self.owner:
+                return None
         if not to_client(self.owner, c.byref(cursor)):
             return None
         return cursor.x, cursor.y, bool(key_state(1) & 0x8000)
@@ -126,6 +127,13 @@ class VideoOverlay:
         left, top, width, height = self.input_bounds
         if self.captured or left <= x < left + width and top <= y < top + height:
             set_cursor(self.cursors[self.cursor_at(x, y)])
+
+    def _gesture_point(self, hwnd, lparam):
+        # Keep press and release coordinates from the queued message, even if the cursor has moved since.
+        cursor = w.POINT(c.c_short(lparam & 0xffff).value, c.c_short((lparam >> 16) & 0xffff).value)
+        if to_screen(hwnd, c.byref(cursor)) and to_client(self.owner, c.byref(cursor)):
+            return cursor.x, cursor.y
+        return None
 
     def _message(self, hwnd, message, wparam, lparam, _id, _data):
         if message == 0x0084:  # WM_NCHITTEST
@@ -142,18 +150,16 @@ class VideoOverlay:
                 self.captured = False
                 self.on_gesture("cancel", 0, 0)
             elif message in (0x0201, 0x0203):
-                pointer = self.pointer()
-                if pointer:
+                position = self._gesture_point(hwnd, lparam)
+                if position:
                     self.captured = True
-                    self.on_gesture("down", *pointer[:2])
+                    self.on_gesture("down", *position)
                     capture_mouse(hwnd)
-            elif self.captured:
-                pointer = self.pointer(captured=True)
-                if pointer:
-                    self.on_gesture("up" if message == 0x0202 else "move", *pointer[:2])
-                    self.sync_cursor()
-                if message == 0x0202:
-                    self.release_input()
+            elif message == 0x0202 and self.captured:
+                position = self._gesture_point(hwnd, lparam)
+                if position:
+                    self.on_gesture("up", *position)
+                self.release_input()
             return 0
         if self.on_click and message in (0x0201, 0x0203):  # WM_LBUTTONDOWN / WM_LBUTTONDBLCLK
             pointer = self.pointer()

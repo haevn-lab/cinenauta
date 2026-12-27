@@ -14,7 +14,7 @@ from m3u import M3U
 from player import State
 import tmdb_catalog
 from watch_history import WatchHistory, WatchSession, account_key
-from xtream import Channel, Xtream
+from xtream import Channel, Title, Xtream
 from xtream_profile import XtreamProfile
 
 
@@ -84,6 +84,41 @@ class WindowsCoreTests(unittest.TestCase):
         self.assertTrue(desktop.pause(True, 3))
         self.assertTrue(desktop.pause(False, 3))
         self.assertEqual(desktop.player.pause_requests, [1, 0])
+
+    def test_mark_season_watched_preserves_other_seasons_and_updates_series(self):
+        desktop = self.desktop
+        desktop.client = Xtream("https://example.org", "person", "secret")
+        desktop.account = account = account_key(desktop.client)
+        section = "Séries"
+        title = Title("Série de teste", "Drama", "20", "", added=42)
+        episodes = (
+            Title("Episódio sem duração", "Temporada 1", "21", "", season_number=1, episode_number=1),
+            Title("Episódio em andamento", "Temporada 1", "22", "", duration=60_000, season_number=1, episode_number=2),
+            Title("Episódio de outra temporada", "Temporada 2", "23", "", duration=60_000, season_number=2, episode_number=1),
+        )
+        desktop.catalogs[section] = {title.stream_id: title}
+        desktop.episodes[title.stream_id] = {episode.stream_id: episode for episode in episodes}
+        desktop.details_cache[(section, title.stream_id)] = (("", [], "", "", "", ""), episodes, "", "")
+        self.history.save(account, section, title.stream_id, "23", 21_000, 60_000)
+        self.history.save(account, section, title.stream_id, "22", 12_000, 59_000)
+        desktop.watch = WatchSession(account, section, title.stream_id, "22")
+
+        result = desktop.mark_season_watched(title.stream_id, 1)
+        self.assertEqual([(episode["id"], episode["resume"], episode["watched"])
+                          for episode in result["details"]["episodes"]],
+                         [("21", 0, 1), ("22", 0, 59_000), ("23", 21_000, 21_000)])
+        self.assertFalse(result["item"]["watched"])
+        self.assertEqual(result["item"]["remaining"], 39_000)
+        self.assertTrue(desktop.watch.completed)
+        snapshot = self.history.snapshot(account, section)
+        desktop.mark_season_watched(title.stream_id, 1)
+        self.assertIn("error", desktop.mark_season_watched(title.stream_id, 3))
+        self.assertEqual(self.history.snapshot(account, section), snapshot)
+
+        result = desktop.mark_season_watched(title.stream_id, 2)
+        self.assertTrue(result["item"]["watched"])
+        baseline = json.loads(self.history.series_baselines(account)[title.stream_id][0])
+        self.assertEqual(baseline, ["21", "22", "23"])
 
     def test_live_fallback_then_limited_reconnect(self):
         player = FakePlayer()
@@ -171,9 +206,62 @@ class WindowsCoreTests(unittest.TestCase):
         with patch("m3u.urlopen", side_effect=OSError):
             self.assertTrue(source.guide_programs(identifier, 2))
 
-    def test_saved_remote_playlist_restores_its_encrypted_snapshot_offline(self):
+    def test_m3u_classifies_opaque_links_by_episode_and_category(self):
+        url = "https://example.org/list.m3u"
+        source = M3U("url", url)
+        playlist = (
+            '#EXTM3U\n'
+            '#EXTINF:-1 group-title="Séries 24H",Canal\nhttps://example.org/a\n'
+            '#EXTINF:-1 group-title="Filmes e Séries",Canal 2\nhttps://example.org/b\n'
+            '#EXTINF:-1 tvg-id="news" group-title="Drama",Canal 3\nhttps://example.org/c\n'
+            '#EXTINF:-1 group-title="Comédia",Filme\nhttps://example.org/d\n'
+            '#EXTINF:-1 group-title="Netflix",Programa S01 E02\nhttps://example.org/e\n'
+            '#EXTINF:-1 group-title="Netflix",Programa S01E01\nhttps://example.org/f\n'
+            '#EXTINF:-1 tvg-name="Show "A," B" group-title="Legendadas",Show "A," B S02 E01\n'
+            'https://example.org/g\n'
+        )
+        source.load((playlist.encode(), url))
+        self.assertEqual(len(source.live_catalog()[0]), 3)
+        self.assertEqual([item.name for item in source.on_demand_catalog("Filmes")], ["Filme"])
+        series = source.on_demand_catalog("Séries")
+        self.assertEqual([(item.name, item.category) for item in series],
+                         [("Programa", "Netflix"), ('Show "A," B', "Legendadas")])
+        _, episodes = source.title_details("Séries", series[0])
+        self.assertEqual([item.episode_number for item in episodes], [1, 2])
+
+    def test_m3u_provider_spellings_and_ambiguous_titles(self):
+        url = "https://example.org/catalog/list.m3u"
+        source = M3U("url", url)
+        lines = ["#EXTM3U X_TVG_URL='guide.xml'"]
+        for number, code in enumerate(("S02.E01", "T02 - EP02", "2x03", "Temporada 2 Episódio 4",
+                                       "Season 2 Episode 5", "Saison 2 Épisode 6", "T02_CAP07"), 1):
+            lines.extend([f"#EXTINF:-1 GROUP_TITLE='Séries, HD',Programa [{code}]", str(number)])
+        lines.extend([
+            '#EXTINF:-1 SERIES_NAME="Programa" season-number=2 episode_num=8,Final',
+            '#EXTGRP:Séries, HD', '8',
+            '#EXTINF:-1 category=Drama,4x4', '9',
+            '#EXTINF:-1 group="Terror",Filme: Capítulo 2', '10',
+            '#EXTINF:-1 group-title="TV ao vivo",Canal 1920x1080', '11',
+            '#EXTINF:-1 group-title="Filmes",Canal', '/live/channel.ts',
+            '#EXTINF:-1 group-title="Películas",Cinema', '12',
+            '#EXTINF:-1,Outro', '13',
+        ])
+        source.load(("\r\n".join(lines).encode(), url))
+        self.assertEqual(source.guide_location, "https://example.org/catalog/guide.xml")
+        shows = source.on_demand_catalog("Séries")
+        self.assertEqual([(item.name, item.category) for item in shows], [("Programa", "Séries, HD")])
+        _, episodes = source.title_details("Séries", shows[0])
+        self.assertEqual([(item.season_number, item.episode_number) for item in episodes],
+                         [(2, index) for index in range(1, 9)])
+        self.assertEqual([item.name for item in source.on_demand_catalog("Filmes")],
+                         ["4x4", "Filme: Capítulo 2", "Cinema"])
+        self.assertEqual([item.category for item in source.live_catalog()[0]], ["TV ao vivo", "Filmes", "Outros"])
+
+    def test_large_remote_playlist_restores_its_encrypted_snapshot_offline(self):
         location = "https://example.org/list.m3u"
-        playlist = b"#EXTM3U\n#EXTINF:-1,Test\nhttps://example.org/secret/live.m3u8\n"
+        # Place the channel beyond the old 32 MiB limit.
+        playlist = (b"#EXTM3U\n" + (b"#" + b"x" * 1022 + b"\n") * 32768
+                    + b"#EXTINF:-1,Test\nhttps://example.org/secret/live.m3u8\n")
         class Response(io.BytesIO):
             url = location
         with patch("m3u.urlopen", return_value=Response(playlist)):

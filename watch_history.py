@@ -266,16 +266,42 @@ class WatchHistory:
     def mark_watched(self, account, section, title, enabled, added=0, episodes=()):
         with closing(self.connect()) as database, database:
             if enabled:
-                database.execute("INSERT OR REPLACE INTO watched_titles VALUES (?, ?, ?, ?)",
-                                 (account, section, title, added))
-                if section == "Séries":
-                    database.execute("INSERT OR REPLACE INTO watched_series VALUES (?, ?, ?, ?, 0)",
-                                     (account, title, json.dumps(sorted(set(episodes))), added))
+                self._record_watched(database, account, section, title, added, episodes)
             else:
                 database.execute("DELETE FROM watched_titles WHERE account=? AND section=? AND title=?",
                                  (account, section, title))
                 if section == "Séries":
                     database.execute("DELETE FROM watched_series WHERE account=? AND title=?", (account, title))
+
+    @staticmethod
+    def _record_watched(database, account, section, title, added, episodes):
+        database.execute("INSERT OR REPLACE INTO watched_titles VALUES (?, ?, ?, ?)",
+                         (account, section, title, added))
+        if section == "Séries":
+            database.execute("INSERT OR REPLACE INTO watched_series VALUES (?, ?, ?, ?, 0)",
+                             (account, title, json.dumps(sorted(set(episodes))), added))
+
+    def mark_season_watched(self, account, title, selected, episode_ids, added):
+        with closing(self.connect()) as database, database:
+            database.execute("BEGIN IMMEDIATE")
+            positions = {media: (position, length) for media, position, length in database.execute(
+                "SELECT media, position, duration FROM progress WHERE account=? AND section='Séries' AND title=?",
+                (account, title))}
+            completed = {media for media, (position, length) in positions.items() if length and position >= length}
+            rows = []
+            for media, duration in selected:
+                if media not in completed:
+                    length = positions.get(media, (0, 0))[1] or duration or 1
+                    rows.append((account, title, media, length, length))
+                    completed.add(media)
+            # A manual batch should preserve the order of actual playback in the history.
+            database.executemany("""
+                INSERT INTO progress VALUES (?, 'Séries', ?, ?, ?, ?, 0)
+                ON CONFLICT(account, section, media) DO UPDATE SET
+                    title=excluded.title, position=excluded.position, duration=excluded.duration
+            """, rows)
+            if completed.issuperset(episode_ids):
+                self._record_watched(database, account, "Séries", title, added, episode_ids)
 
     def series_baselines(self, account):
         with closing(self.connect()) as database, database:

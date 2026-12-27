@@ -91,12 +91,20 @@ window.CinenautaLocales = (() => {
     "Ativa":["Active","Activa","Active","Aktiv","Attiva"],
     "Usar":["Use","Usar","Utiliser","Verwenden","Usa"],
     "Temporada":["Season","Temporada","Saison","Staffel","Stagione"],
+    "Marcar temporada":["Mark season","Marcar temporada","Marquer la saison","Staffel markieren","Segna stagione"],
+    "Temporada assistida":["Season watched","Temporada vista","Saison vue","Staffel gesehen","Stagione vista"],
+    "Marcar temporada como assistida":["Mark season as watched","Marcar la temporada como vista","Marquer la saison comme vue","Staffel als gesehen markieren","Segna la stagione come vista"],
+    "Marcar temporada como assistida?":["Mark season as watched?","¿Marcar la temporada como vista?","Marquer la saison comme vue ?","Staffel als gesehen markieren?","Segnare la stagione come vista?"],
+    "Marcar como assistida":["Mark as watched","Marcar como vista","Marquer comme vue","Als gesehen markieren","Segna come vista"],
+    "Todos os episódios desta temporada serão marcados como assistidos.":["All episodes in this season will be marked as watched.","Todos los episodios de esta temporada se marcarán como vistos.","Tous les épisodes de cette saison seront marqués comme vus.","Alle Folgen dieser Staffel werden als gesehen markiert.","Tutti gli episodi di questa stagione verranno segnati come visti."],
+    "Temporada ou histórico indisponível.":["The season or watch history is unavailable.","La temporada o el historial no están disponibles.","La saison ou l’historique est indisponible.","Die Staffel oder der Verlauf ist nicht verfügbar.","La stagione o la cronologia non è disponibile."],
     "Destaque":["Featured","Destacado","À la une","Highlight","In evidenza"],
     "Sua central de mídia":["Your media hub","Tu centro multimedia","Votre espace multimédia","Deine Medienzentrale","Il tuo centro multimediale"],
     "Abrir TV":["Open TV","Abrir TV","Ouvrir la télé","TV öffnen","Apri TV"],
     "Acesse os canais, filmes e séries da sua lista.":["Browse the channels, movies and series in your list.","Explora los canales, las películas y las series de tu lista.","Explorez les chaînes, films et séries de votre liste.","Entdecke die Sender, Filme und Serien deiner Liste.","Esplora i canali, i film e le serie della tua lista."],
     "Carregando sua fonte…":["Loading your source…","Cargando tu fuente…","Chargement de votre source…","Deine Quelle wird geladen…","Caricamento della fonte…"],
     "Ordem da fonte":["Source order","Orden de la fuente","Ordre de la source","Reihenfolge der Quelle","Ordine della fonte"],
+    "Data de lançamento":["Release date","Fecha de estreno","Date de sortie","Veröffentlichungsdatum","Data di uscita"],
     "Título A–Z":["Title A–Z","Título A–Z","Titre A–Z","Titel A–Z","Titolo A–Z"],
     "Ver detalhes":["View details","Ver detalles","Voir les détails","Details anzeigen","Vedi dettagli"],
     "Seu espaço para assistir":["Your space to watch","Tu espacio para ver","Votre espace de visionnage","Dein Platz zum Anschauen","Il tuo spazio per guardare"],
@@ -146,6 +154,10 @@ window.CinenautaLocales = (() => {
 
   const extra = Object.fromEntries(`
 Progresso assistido|Watch progress|Progreso de reproducción|Progression de la lecture|Wiedergabefortschritt|Avanzamento
+Carregando…|Loading…|Cargando…|Chargement…|Lädt…|Caricamento…
+Buscando imagens…|Looking for images…|Buscando imágenes…|Recherche d’images…|Bilder werden gesucht…|Ricerca immagini…
+Sem imagem|No image|Sin imagen|Sans image|Kein Bild|Nessuna immagine
+Falha ao carregar|Load failed|Error al cargar|Échec du chargement|Ladefehler|Errore di caricamento
 Carregando programação…|Loading TV guide…|Cargando la programación…|Chargement du programme TV…|TV-Programm wird geladen…|Caricamento guida TV…
 Favoritos e programação ao vivo|Favorites and live TV guide|Favoritos y programación en directo|Favoris et programme TV|Favoriten und TV-Programm|Preferiti e guida TV
 Programação ao vivo|Live TV guide|Programación en directo|Programme TV en direct|Live-TV-Programm|Guida TV in diretta
@@ -156,6 +168,9 @@ Pausar destaques|Pause highlights|Pausar destacados|Mettre les sélections en pa
 Girar destaques|Rotate highlights|Rotar destacados|Faire défiler les sélections|Highlights wechseln|Ruota i contenuti in evidenza
 Conecte uma fonte para carregar o conteúdo.|Connect a source to load content.|Conecta una fuente para cargar el contenido.|Connectez une source pour charger le contenu.|Verbinde eine Quelle, um Inhalte zu laden.|Connetti una fonte per caricare i contenuti.
 Todas as categorias|All categories|Todas las categorías|Toutes les catégories|Alle Kategorien|Tutte le categorie
+Fechar|Close|Cerrar|Fermer|Schließen|Chiudi
+Não conseguimos baixar as informações.|We couldn’t download the information.|No pudimos descargar la información.|Nous n’avons pas pu télécharger les informations.|Die Informationen konnten nicht heruntergeladen werden.|Non siamo riusciti a scaricare le informazioni.
+Se o problema continuar, entre em contato com o suporte do seu serviço.|If the problem persists, contact your service provider’s support team.|Si el problema persiste, contacta con el soporte de tu servicio.|Si le problème persiste, contactez l’assistance de votre service.|Wenn das Problem weiterhin besteht, wende dich an den Support deines Anbieters.|Se il problema persiste, contatta l’assistenza del tuo servizio.
 Tentar novamente|Try again|Reintentar|Réessayer|Erneut versuchen|Riprova
 Limpar filtros|Clear filters|Borrar filtros|Effacer les filtres|Filter zurücksetzen|Azzera filtri
 Abrindo canal…|Opening channel…|Abriendo canal…|Ouverture de la chaîne…|Sender wird geöffnet…|Apertura canale…
@@ -166,7 +181,7 @@ Progresso do programa atual|Current program progress|Progreso del programa actua
 Remover canal dos favoritos|Remove channel from favorites|Quitar canal de favoritos|Retirer la chaîne des favoris|Sender aus Favoriten entfernen|Rimuovi il canale dai preferiti
 Adicionar canal aos favoritos|Add channel to favorites|Añadir canal a favoritos|Ajouter la chaîne aux favoris|Sender zu Favoriten hinzufügen|Aggiungi il canale ai preferiti
 Limpar categoria|Clear category|Quitar categoría|Effacer la catégorie|Kategorie zurücksetzen|Azzera categoria
-Arraste títulos para esta pasta.|Drag titles into this folder.|Arrastra títulos a esta carpeta.|Faites glisser des titres dans ce dossier.|Ziehe Titel in diesen Ordner.|Trascina i titoli in questa cartella.
+Em Todos os salvos, abra as ações de um título e escolha Mover para pasta.|In All saved, open a title’s actions and choose Move to folder.|En Todos los guardados, abre las acciones de un título y elige Mover a carpeta.|Dans Tous les titres enregistrés, ouvrez les actions d’un titre et choisissez Déplacer vers un dossier.|Öffne unter Alle gespeicherten Titel die Aktionen eines Titels und wähle In Ordner verschieben.|In Tutti i titoli salvati, apri le azioni di un titolo e scegli Sposta nella cartella.
 Carregando títulos…|Loading titles…|Cargando títulos…|Chargement des titres…|Titel werden geladen…|Caricamento titoli…
 Todos os salvos|All saved|Todos los guardados|Tous les titres enregistrés|Alle gespeicherten Titel|Tutti i salvati
 Sem pasta|No folder|Sin carpeta|Sans dossier|Ohne Ordner|Senza cartella
@@ -292,6 +307,12 @@ Escolha as categorias que ficam no topo desta seção.|Choose which categories a
 Nenhuma categoria fixada.|No pinned categories.|No hay categorías fijadas.|Aucune catégorie épinglée.|Keine angehefteten Kategorien.|Nessuna categoria fissata.
 Restaurar padrão|Restore defaults|Restaurar valores predeterminados|Rétablir les valeurs par défaut|Standardeinstellungen wiederherstellen|Ripristina valori predefiniti
 Não foi possível concluir a solicitação ao provedor.|Couldn’t complete the request to the provider.|No se pudo completar la solicitud al proveedor.|Impossible de terminer la requête auprès du fournisseur.|Anfrage an den Anbieter konnte nicht abgeschlossen werden.|Impossibile completare la richiesta al fornitore.
+Preencha o usuário e a senha.|Enter the username and password.|Introduce el usuario y la contraseña.|Saisissez le nom d’utilisateur et le mot de passe.|Gib Benutzername und Passwort ein.|Inserisci nome utente e password.
+Informe um endereço HTTP ou HTTPS válido para o servidor.|Enter a valid HTTP or HTTPS server address.|Introduce una dirección HTTP o HTTPS válida para el servidor.|Saisissez une adresse HTTP ou HTTPS valide pour le serveur.|Gib eine gültige HTTP- oder HTTPS-Serveradresse ein.|Inserisci un indirizzo HTTP o HTTPS valido per il server.
+O servidor não aceitou o usuário ou a senha. Confira os dados.|The server rejected the username or password. Check your details.|El servidor rechazó el usuario o la contraseña. Comprueba los datos.|Le serveur a refusé le nom d’utilisateur ou le mot de passe. Vérifiez vos identifiants.|Der Server hat den Benutzernamen oder das Passwort abgelehnt. Prüfe deine Angaben.|Il server ha rifiutato il nome utente o la password. Verifica i dati.
+A conta está inativa no servidor.|The account is inactive on the server.|La cuenta está inactiva en el servidor.|Le compte est inactif sur le serveur.|Das Konto ist auf dem Server inaktiv.|L’account non è attivo sul server.
+O servidor recusou o acesso. Confira os dados da fonte.|The server denied access. Check the source details.|El servidor denegó el acceso. Comprueba los datos de la fuente.|Le serveur a refusé l’accès. Vérifiez les données de la source.|Der Server hat den Zugriff verweigert. Prüfe die Angaben zur Quelle.|Il server ha negato l’accesso. Verifica i dati della fonte.
+Não foi possível acessar o servidor. Confira o endereço e tente novamente.|Couldn’t reach the server. Check the address and try again.|No se pudo acceder al servidor. Comprueba la dirección y vuelve a intentarlo.|Impossible de joindre le serveur. Vérifiez l’adresse et réessayez.|Der Server ist nicht erreichbar. Prüfe die Adresse und versuche es erneut.|Impossibile raggiungere il server. Verifica l’indirizzo e riprova.
 O servidor respondeu com HTTP {value}.|The server returned HTTP {value}.|El servidor respondió con HTTP {value}.|Le serveur a renvoyé HTTP {value}.|Der Server meldete HTTP {value}.|Il server ha risposto con HTTP {value}.
 Não foi possível abrir a versão no navegador.|Couldn’t open the release in your browser.|No se pudo abrir la versión en el navegador.|Impossible d’ouvrir la version dans le navigateur.|Version konnte nicht im Browser geöffnet werden.|Impossibile aprire la versione nel browser.
 Fonte aberta. Não foi possível salvá-la.|Source opened. It couldn’t be saved.|Fuente abierta. No se pudo guardar.|Source ouverte. Impossible de l’enregistrer.|Quelle geöffnet. Speichern fehlgeschlagen.|Fonte aperta. Impossibile salvarla.
@@ -334,6 +355,7 @@ Carregando canais…|Loading channels…|Cargando canales…|Chargement des cha�
 {value} canais|{value} channels|{value} canales|{value} chaînes|{value} Sender|{value} canali
 {value} min restante|{value} min left|Queda {value} min|{value} min restante|Noch {value} Min.|{value} min rimanente
 {value} min restantes|{value} min left|Quedan {value} min|{value} min restantes|Noch {value} Min.|{value} min rimanenti
+T{season} · E{episode}|S{season} · E{episode}|T{season} · E{episode}|S{season} · E{episode}|S{season} · F{episode}|S{season} · E{episode}
 Filme|Movie|Película|Film|Film|Film
 Série|Series|Serie|Série|Serie|Serie
 Destaque {value}|Highlight {value}|Destacado {value}|À la une {value}|Highlight {value}|In evidenza {value}

@@ -73,7 +73,7 @@ window.CinenautaLocales = (() => {
     "Formato preferido de TV":["Preferred TV format","Formato de TV preferido","Format TV préféré","Bevorzugtes TV-Format","Formato TV preferito"],
     "Automático":["Automatic","Automático","Automatique","Automatisch","Automatico"],
     "Modo leve":["Lightweight mode","Modo ligero","Mode léger","Sparmodus","Modalità leggera"],
-    "Desativa as animações da interface e mantém o destaque fixo. Os avisos de carregamento continuam visíveis.":["Disables interface animations and keeps the spotlight fixed. Loading notices remain visible.","Desactiva las animaciones y mantiene fijo el destacado. Los avisos de carga siguen visibles.","Désactive les animations et garde la sélection fixe. Les messages de chargement restent visibles.","Deaktiviert Animationen und lässt das Highlight unverändert. Ladehinweise bleiben sichtbar.","Disattiva le animazioni e mantiene fisso il contenuto in evidenza. Gli avvisi di caricamento restano visibili."],
+    "Desativa as animações da interface. Os avisos de carregamento continuam visíveis.":["Disables interface animations. Loading notices remain visible.","Desactiva las animaciones. Los avisos de carga siguen visibles.","Désactive les animations. Les messages de chargement restent visibles.","Deaktiviert Animationen. Ladehinweise bleiben sichtbar.","Disattiva le animazioni. Gli avvisi di caricamento restano visibili."],
     "Estrelas cadentes":["Shooting stars","Estrellas fugaces","Étoiles filantes","Sternschnuppen","Stelle cadenti"],
     "Girar destaques automaticamente":["Rotate highlights automatically","Rotar destacados automáticamente","Faire défiler les sélections automatiquement","Highlights automatisch wechseln","Ruota automaticamente i contenuti in evidenza"],
     "Escolha separadamente o idioma da interface e das sinopses.":["Choose separate languages for the interface and synopses.","Elige por separado el idioma de la interfaz y de las sinopsis.","Choisissez séparément la langue de l’interface et des résumés.","Wähle die Sprache für Oberfläche und Zusammenfassungen getrennt.","Scegli separatamente la lingua dell’interfaccia e delle sinossi."],
@@ -171,6 +171,12 @@ Todas as categorias|All categories|Todas las categorías|Toutes les catégories|
 Fechar|Close|Cerrar|Fermer|Schließen|Chiudi
 Não conseguimos baixar as informações.|We couldn’t download the information.|No pudimos descargar la información.|Nous n’avons pas pu télécharger les informations.|Die Informationen konnten nicht heruntergeladen werden.|Non siamo riusciti a scaricare le informazioni.
 Se o problema continuar, entre em contato com o suporte do seu serviço.|If the problem persists, contact your service provider’s support team.|Si el problema persiste, contacta con el soporte de tu servicio.|Si le problème persiste, contactez l’assistance de votre service.|Wenn das Problem weiterhin besteht, wende dich an den Support deines Anbieters.|Se il problema persiste, contatta l’assistenza del tuo servizio.
+Anterior|Previous|Anterior|Précédent|Zurück|Precedente
+Próximo|Next|Siguiente|Suivant|Weiter|Successivo
+Fixar categoria|Pin category|Fijar categoría|Épingler la catégorie|Kategorie anheften|Fissa categoria
+Desafixar categoria|Unpin category|Desfijar categoría|Détacher la catégorie|Kategorie lösen|Rimuovi categoria fissata
+Ver episódios|View episodes|Ver episodios|Voir les épisodes|Folgen ansehen|Vedi episodi
+Nenhum episódio disponível.|No episodes available.|No hay episodios disponibles.|Aucun épisode disponible.|Keine Folgen verfügbar.|Nessun episodio disponibile.
 Tentar novamente|Try again|Reintentar|Réessayer|Erneut versuchen|Riprova
 Limpar filtros|Clear filters|Borrar filtros|Effacer les filtres|Filter zurücksetzen|Azzera filtri
 Abrindo canal…|Opening channel…|Abriendo canal…|Ouverture de la chaîne…|Sender wird geöffnet…|Apertura canale…
@@ -203,7 +209,19 @@ Remover “{value}” das fontes salvas?|Remove “{value}” from saved sources
 Remover|Remove|Quitar|Supprimer|Entfernen|Rimuovi
 Salvar|Save|Guardar|Enregistrer|Speichern|Salva
 Versão {value} disponível.|Version {value} is available.|La versión {value} está disponible.|La version {value} est disponible.|Version {value} ist verfügbar.|È disponibile la versione {value}.
+Baixando a versão {value}…|Downloading version {value}…|Descargando la versión {value}…|Téléchargement de la version {value}…|Version {value} wird heruntergeladen…|Download della versione {value}…
+Versão {value} pronta. O Cinenauta vai fechar e reabrir após a instalação.|Version {value} is ready. Cinenauta will close and reopen after installation.|Versión {value} lista. Cinenauta se cerrará y volverá a abrirse tras la instalación.|Version {value} prête. Cinenauta se fermera puis se rouvrira après l’installation.|Version {value} ist bereit. Cinenauta wird geschlossen und nach der Installation neu geöffnet.|Versione {value} pronta. Cinenauta si chiuderà e si riaprirà dopo l’installazione.
+Instalar e reiniciar|Install and restart|Instalar y reiniciar|Installer et redémarrer|Installieren und neu starten|Installa e riavvia
+Instalando a atualização…|Installing the update…|Instalando la actualización…|Installation de la mise à jour…|Update wird installiert…|Installazione dell’aggiornamento…
+Não foi possível preparar a atualização. Tente novamente.|Couldn’t prepare the update. Try again.|No se pudo preparar la actualización. Inténtalo de nuevo.|Impossible de préparer la mise à jour. Réessayez.|Das Update konnte nicht vorbereitet werden. Versuche es erneut.|Impossibile preparare l’aggiornamento. Riprova.
 Versão {value}|Version {value}|Versión {value}|Version {value}|Version {value}|Versione {value}
+O que há de novo|What’s new|Novedades|Nouveautés|Was ist neu?|Novità
+Entendi|Got it|Entendido|J’ai compris|Verstanden|Ho capito
+Ver novidades|View changes|Ver cambios|Voir les changements|Änderungen ansehen|Vedi le modifiche
+O Cinenauta foi atualizado.|Cinenauta has been updated.|Cinenauta se ha actualizado.|Cinenauta a été mis à jour.|Cinenauta wurde aktualisiert.|Cinenauta è stato aggiornato.
+Fixe suas categorias favoritas no topo do Início.|Pin your favorite categories to the top of Home.|Fija tus categorías favoritas en la parte superior de Inicio.|Épinglez vos catégories préférées en haut de l’accueil.|Hefte deine Lieblingskategorien oben auf der Startseite an.|Fissa le categorie preferite in alto nella schermata iniziale.
+Melhoramos o carregamento de séries e a retomada de episódios após falhas de conexão.|We improved series loading and episode playback after connection failures.|Hemos mejorado la carga de series y la reanudación de episodios tras fallos de conexión.|Le chargement des séries et la reprise des épisodes après une coupure de connexion ont été améliorés.|Serien laden besser und Folgen lassen sich nach Verbindungsabbrüchen zuverlässiger fortsetzen.|Abbiamo migliorato il caricamento delle serie e la ripresa degli episodi dopo problemi di connessione.
+O app baixa novas versões em segundo plano. Para concluir, escolha Instalar e reiniciar em Configurações → Sobre.|The app downloads updates in the background. To finish, select Install and restart in Settings → About.|La app descarga las actualizaciones en segundo plano. Para terminar, elige Instalar y reiniciar en Ajustes → Acerca de.|L’application télécharge les mises à jour en arrière-plan. Pour terminer, choisissez Installer et redémarrer dans Paramètres → À propos.|Die App lädt Updates im Hintergrund herunter. Wähle zum Abschluss unter Einstellungen → Über die Option Installieren und neu starten.|L’app scarica gli aggiornamenti in background. Per completare, scegli Installa e riavvia in Impostazioni → Informazioni.
 Você já tem a versão mais recente.|You have the latest version.|Ya tienes la última versión.|Vous utilisez la dernière version.|Du hast die neueste Version.|Hai già la versione più recente.
 Ainda não há uma versão estável publicada.|No stable release has been published yet.|Aún no se ha publicado una versión estable.|Aucune version stable n’a encore été publiée.|Noch keine stabile Version veröffentlicht.|Non è ancora stata pubblicata una versione stabile.
 Não foi possível consultar o GitHub agora.|Couldn’t reach GitHub right now.|No se pudo consultar GitHub en este momento.|Impossible de joindre GitHub pour le moment.|GitHub ist derzeit nicht erreichbar.|Impossibile raggiungere GitHub al momento.
@@ -331,6 +349,7 @@ A lista não contém endereços de mídia compatíveis.|The playlist contains no
 Informe um endereço HTTP ou HTTPS válido.|Enter a valid HTTP or HTTPS address.|Introduce una dirección HTTP o HTTPS válida.|Saisissez une adresse HTTP ou HTTPS valide.|Gib eine gültige HTTP- oder HTTPS-Adresse ein.|Inserisci un indirizzo HTTP o HTTPS valido.
 A transmissão encerrou.|The stream has ended.|La emisión terminó.|La diffusion est terminée.|Die Übertragung ist beendet.|La trasmissione è terminata.
 Não foi possível iniciar a reprodução.|Couldn’t start playback.|No se pudo iniciar la reproducción.|Impossible de démarrer la lecture.|Wiedergabe konnte nicht gestartet werden.|Impossibile avviare la riproduzione.
+A reprodução foi interrompida.|Playback was interrupted.|Se interrumpió la reproducción.|La lecture a été interrompue.|Die Wiedergabe wurde unterbrochen.|La riproduzione è stata interrotta.
 Não foi possível iniciar o VLC.|Couldn’t start VLC.|No se pudo iniciar VLC.|Impossible de démarrer VLC.|VLC konnte nicht gestartet werden.|Impossibile avviare VLC.
 O canal não abriu em HLS nem TS.|The channel couldn’t open using HLS or TS.|El canal no se pudo abrir ni con HLS ni con TS.|Impossible d’ouvrir la chaîne en HLS ou en TS.|Sender konnte weder mit HLS noch mit TS geöffnet werden.|Impossibile aprire il canale con HLS o TS.
 A reprodução não está mais disponível.|Playback is no longer available.|La reproducción ya no está disponible.|La lecture n’est plus disponible.|Wiedergabe ist nicht mehr verfügbar.|La riproduzione non è più disponibile.

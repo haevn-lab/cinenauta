@@ -2,7 +2,6 @@
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
-from dataclasses import asdict
 from datetime import datetime
 from http.client import HTTPException
 import json
@@ -32,13 +31,12 @@ from player import MediaOpenError, Player, State
 from tmdb_catalog import catalog_status
 from video_overlay import VideoOverlay, win_function
 from watch_history import WatchHistory, WatchSession, account_key
+from windows_update import RELEASES, WindowsUpdate
 from xtream import Channel, Title, Xtream, XtreamAccountError
 from xtream_profile import SOURCE_LABELS, SourceProfiles, XtreamProfile, source_client, source_record
 
 NETWORK_ERRORS = (OSError, ValueError, HTTPException)
-VERSION = "0.3.5"
-RELEASES = "https://github.com/haevn-lab/cinenauta/releases"
-LATEST_RELEASE = "https://api.github.com/repos/haevn-lab/cinenauta/releases/latest"
+VERSION = "0.3.6"
 HOME_NETWORKS = ("globo", "sbt", "record", "band", "sportv", "cnn brasil", "hbo",
                  "cartoon network", "espn", "discovery channel", "telecine premium", "gnt",
                  "multishow", "globonews", "warner channel", "megapix")
@@ -175,6 +173,7 @@ class Desktop:
     def __init__(self, profile=None, history=None):
         self.source_profiles = SourceProfiles(profile if profile is not None else XtreamProfile())
         self.source_lock = Lock()
+        self.updater = WindowsUpdate(ROOT, VERSION)
         self.source_name = ""
         self.metadata_revision = 0
         try:
@@ -236,31 +235,24 @@ class Desktop:
             return {"connected": False, "error": error_message(error)}
 
     def installed_version(self):
-        return VERSION
+        return {"version": VERSION, "upgraded": self.updater.was_upgraded()}
 
     def check_update(self):
-        request = Request(LATEST_RELEASE, headers={"Accept": "application/vnd.github+json",
-                                                   "User-Agent": f"Cinenauta/{VERSION}"})
-        try:
-            with urlopen(request, timeout=5) as response:
-                release = json.loads(response.read(1024 * 1024))
-        except HTTPError as error:
-            return {"state": "unpublished" if error.code == 404 else "unavailable"}
-        except NETWORK_ERRORS:
-            return {"state": "unavailable"}
-        tag = release.get("tag_name", "") if isinstance(release, dict) else ""
-        match = re.fullmatch(r"v?(\d{1,5}\.\d{1,5}\.\d{1,5})", tag)
-        if not match or release.get("draft") or release.get("prerelease"):
-            return {"state": "unavailable"}
-        version = match[1]
-        if tuple(map(int, version.split("."))) <= tuple(map(int, VERSION.split("."))):
-            return {"state": "current"}
-        return {"state": "available", "version": version}
+        return self.updater.check()
+
+    def update_status(self):
+        return self.updater.status
+
+    def install_update(self):
+        if self.closing or not self.updater.install():
+            return {"state": "failed", "version": self.updater.status.get("version")}
+        self._close()
+        return self.updater.status
 
     def open_update(self, version):
         if isinstance(version, str) and re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", version):
             try:
-                os.startfile(f"{RELEASES}/latest")
+                os.startfile(f"{RELEASES}/tag/v{version}")
                 return {}
             except OSError:
                 pass
@@ -484,9 +476,16 @@ class Desktop:
     def _cache_catalog(self, client, account, section, items):
         if not self.history or not isinstance(client, Xtream):
             return
+        try:
+            with self.source_lock:
+                if not any(record["id"] == account for record in self.source_profiles.load()["entries"]):
+                    return
+        except (OSError, ValueError):
+            return
         rows = []
         for item in items.values():
-            row = asdict(item)
+            # Channel and Title contain only scalar fields.
+            row = vars(item).copy()
             for field in ("cover", "backdrop"):
                 if not row.get(field):
                     continue
@@ -551,6 +550,14 @@ class Desktop:
             return {"items": [], **provider_error(error)}
         return {"items": self._catalog_rows(catalog, favorites, progress, account, section)}
 
+    def catalog_item(self, section, identifier):
+        with self.lock:
+            item = self.catalogs.get(section, {}).get(identifier)
+            account = self.account
+        if item is None or section not in HOME_CATALOGS:
+            return {}
+        return self._catalog_rows({identifier: item}, *self._history(account, section), account, section)[0]
+
     def _catalog_rows(self, catalog, favorites, progress, account, section):
         try:
             watched = self.history.watched_titles(account, section) if self.history and account else {}
@@ -566,6 +573,11 @@ class Desktop:
                                      (media, latest))
             episode = (self.episodes.get(item.stream_id, {}).get(media)
                        if section == "Séries" and self.account == account else None)
+            if (episode is None and media and section == "Séries" and self.account == account
+                    and isinstance(self.client, M3U)):
+                # The playlist already contains episode numbers before the first details request.
+                episode = next((entry for _, _, entry in self.client.episodes.get(item.stream_id, ())
+                                if entry.stream_id == media), None)
             items.append({"id": item.stream_id, "name": item.name, "category": item.category,
                           "cover": image_url(item.cover), "backdrop": image_url(getattr(item, "backdrop", "")),
                           "year": getattr(item, "year", 0),
@@ -1086,23 +1098,56 @@ class Desktop:
             self.live = (channel.stream_id, candidates)
             self.attempts = candidates.copy()
             self._next_live(revision)
-        elif watch is not None and client is not None:
-            self.pending_media = (self.playback_network.submit(client.resolve_on_demand_url, location), location)
+        elif watch is not None and client is not None and watch.section != "Séries":
+            self._resolve_video(client, location)
         elif revision == self.revision:
             self._open_video(revision, location, local)
 
+    def _resolve_video(self, client, location):
+        self.pending_media = (self.playback_network.submit(client.resolve_on_demand_url, location), location)
+        self.deadline = monotonic() + 8
+
     def _open_video(self, revision, location, local=False):
-        if not self._open(revision, location, local=local):
+        if not self._open(revision, location, local=local) and not self._recover_video(revision):
             self.playback = {"state": "error", "revision": revision, "message": "Não foi possível abrir este vídeo."}
+
+    def _recover_video(self, revision):
+        # Allow a single recovery per request. A new title or manual retry resets it.
+        if self.reconnections or not self.watch or self.live or self.closing or revision != self.revision:
+            return False
+        if self.playback_request is None:
+            return False
+        client, _, location, _, local = self.playback_request
+        if local:
+            return False
+        self.reconnections += 1
+        self._save_watch(final=False)
+        self.player.media_player_stop(self.player.handle)
+        watch = self.watch
+        self.watch = WatchSession(watch.account, watch.section, watch.title, watch.media,
+                                  watch.position or watch.resume)
+        self.playing_since = 0
+        self.playback = {"state": "loading", "revision": revision}
+        if client is not None and watch.section == "Séries" and not watch.position:
+            # Some providers only redirect the initial HTTP range request.
+            self._resolve_video(client, location)
+        else:
+            self._open_video(revision, location)
+        return True
 
     def _open(self, revision, location, local=False, output=None):
         try:
-            self.player.open(location, local)
+            if self.watch and not local:
+                self.player.open(location, on_demand=True)
+            else:
+                self.player.open(location, local)
         except (MediaOpenError, OSError):
             return False
         self.player.audio_set_volume(self.player.handle, self.volume)
         self.volume_pending = True
         self.deadline = monotonic() + (10 if output else 25)
+        self.last_video_time = -1
+        self.last_video_progress = 0
         self.playing_since = 0
         self.buffering_since = 0
         self.pending_tracks = {index for index, value in enumerate(self.track_preferences) if value}
@@ -1136,13 +1181,16 @@ class Desktop:
             return {"state": "loading", "revision": self.revision}
         if self.pending_media:
             future, location = self.pending_media
-            if not future.done():
+            if not future.done() and monotonic() < self.deadline:
                 return playback
             self.pending_media = None
-            try:
-                location = future.result()
-            except NETWORK_ERRORS:
-                pass
+            if future.done():
+                try:
+                    location = future.result()
+                except NETWORK_ERRORS:
+                    pass
+            else:
+                future.cancel()
             if playback["revision"] == self.revision:
                 self._open_video(playback["revision"], location)
             return self.playback.copy()
@@ -1169,6 +1217,9 @@ class Desktop:
                 self.window.native.BeginInvoke(Action(refresh_pip_aspect))
         if self.watch:
             self.watch.sample(self.player, state)
+            if state == State.PAUSED or self.watch.position != self.last_video_time:
+                self.last_video_time = self.watch.position
+                self.last_video_progress = now
             if not self.watch.completed and (abs(self.watch.position - self.watch.saved_position) >= 5000
                                              or self.auto_watched and self.watch.at_credits(self.credits_minutes)):
                 self._save_watch(final=False)
@@ -1178,7 +1229,15 @@ class Desktop:
             playback.update(position=max(0, self.player.media_player_get_time(handle)),
                             duration=max(0, self.player.media_player_get_length(handle)),
                             seekable=bool(self.player.media_player_is_seekable(handle)))
-        if state == State.PLAYING:
+        stalled = (self.watch and self.playing_since and state in (State.PLAYING, State.BUFFERING)
+                   and now - self.last_video_progress > 25)
+        if stalled:
+            if self._recover_video(playback["revision"]):
+                return self.playback.copy()
+            self._save_watch(final=False)
+            self.player.media_player_stop(handle)
+            playback.update(state="error", message="A reprodução foi interrompida.")
+        elif state == State.PLAYING:
             self.buffering_since = 0
             if self.volume_pending:
                 self.volume_pending = self.player.audio_set_volume(handle, self.volume) != 0
@@ -1202,12 +1261,20 @@ class Desktop:
                 self._next_live(playback["revision"])
                 return self.playback.copy()
             completed = state == State.ENDED and self.playing_since
+            # A truncated response may look like a normal EOF to VLC.
+            interrupted = (completed and self.watch and self.watch.duration - self.watch.position > 3000
+                           and not self.watch.at_credits(self.credits_minutes))
+            if interrupted:
+                completed = False
+            if not completed and self._recover_video(playback["revision"]):
+                return self.playback.copy()
             if completed and self.watch and 0 < self.watch.duration - self.watch.position <= 3000:
                 self.watch.position = self.watch.duration
             self._save_watch(final=False)
             if completed and self.auto_watched and self.watch and self.history:
                 self._auto_mark_completed()
             playback.update(state="ended" if completed else "error", message="A transmissão encerrou." if completed
+                            else "A reprodução foi interrompida." if self.playing_since
                             else "Não foi possível iniciar a reprodução.")
         elif state == State.BUFFERING:
             if self.playing_since and not self.buffering_since:
@@ -2075,7 +2142,7 @@ class Desktop:
 
     def _bind(self, window):
         self.window = window
-        window.expose(self.restore, self.connect, self.catalog, self.details, self.favorite,
+        window.expose(self.restore, self.connect, self.catalog, self.catalog_item, self.details, self.favorite,
                       self.set_language, self.guide, self.guide_overview, self.home_guide, self.play, self.open_file, self.open_link, self.stop,
                       self.status, self.pause, self.seek, self.set_volume, self.tracks, self.set_track, self.retry_playback,
                       self.set_playback_preferences, self.open_subtitle, self.adjust_track_delay,
@@ -2087,7 +2154,7 @@ class Desktop:
                       self.metadata_settings, self.open_letterboxd, self.episode_artwork, self.portraits)
         window.expose(self.sources, self.use_saved_source, self.add_playlist_url, self.add_playlist_file,
                       self.reload_source, self.rename_source, self.forget_source, self.set_live_format,
-                      self.installed_version, self.check_update, self.open_update)
+                      self.installed_version, self.check_update, self.update_status, self.install_update, self.open_update)
         window.events.before_show += self._attach_panel
         window.events.closing += self._close
 

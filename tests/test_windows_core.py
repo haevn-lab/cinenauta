@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from urllib.error import HTTPError
 import time
 import unittest
 from unittest.mock import patch
@@ -27,7 +28,7 @@ class FakePlayer:
         self.pauses = 0
         self.pause_requests = []
 
-    def open(self, location, local):
+    def open(self, location, local=False, *, on_demand=False):
         self.opened.append((location, local))
 
     def media_player_stop(self, handle):
@@ -41,6 +42,9 @@ class FakePlayer:
 
     def media_player_get_state(self, handle):
         return self.state
+
+    def media_player_is_seekable(self, handle):
+        return False
 
     def audio_set_volume(self, handle, volume):
         return 0
@@ -136,6 +140,45 @@ class WindowsCoreTests(unittest.TestCase):
             self.assertEqual(self.desktop.status()["state"], "loading")
         self.assertEqual(self.desktop.status()["state"], "error")
         self.assertEqual(len(player.opened), 4)
+
+    def test_episode_list_retries_transient_errors_but_respects_rate_limit(self):
+        client = Xtream("https://example.org", "person", "secret")
+        title = Title("Test", "Drama", "1", "")
+        unavailable = HTTPError(client.server, 503, "Unavailable", {}, None)
+        self.addCleanup(unavailable.close)
+        with patch.object(client, "request", side_effect=[unavailable, {"episodes": {"1": [{"id": 2}]}}]) as request:
+            self.assertEqual(client.series_episodes(title)[0].stream_id, "2")
+            self.assertEqual(request.call_count, 2)
+        limited = HTTPError(client.server, 429, "Limited", {}, None)
+        self.addCleanup(limited.close)
+        with patch.object(client, "request", side_effect=limited) as request:
+            with self.assertRaises(HTTPError):
+                client.series_episodes(title)
+            request.assert_called_once()
+
+    def test_series_starts_directly_then_recovers_once_after_failure(self):
+        desktop = self.desktop
+        desktop.player = FakePlayer()
+        desktop.client = client = Xtream("https://example.org", "person", "secret")
+        desktop.account = account_key(client)
+        desktop.catalogs["Séries"] = {"1": Title("Test", "Drama", "1", "")}
+        desktop.episodes["1"] = {"2": Title("Episode", "Season 1", "2", "mp4", season_number=1, episode_number=1)}
+        with patch.object(client, "resolve_on_demand_url", return_value="https://example.org/media") as resolve:
+            desktop.play("Séries", "1", "2")
+            desktop.worker.submit(lambda: None).result(timeout=1)
+            resolve.assert_not_called()
+            self.assertEqual(desktop.player.opened[0][0], client.media_url("series", "2", "mp4"))
+            self.assertEqual(desktop.status()["state"], "loading")
+            desktop.pending_media[0].result(timeout=1)
+            self.assertEqual(desktop.status()["state"], "loading")
+            self.assertEqual(desktop.player.opened[1][0], "https://example.org/media")
+            self.assertEqual(desktop.status()["state"], "error")
+            resolve.assert_called_once()
+        self.history.save(desktop.account, "Séries", "1", "2", 30_000, 60_000)
+        with patch.object(client, "on_demand_catalog", side_effect=AssertionError("unexpected network")):
+            item = desktop.catalog_item("Séries", "1")
+            self.assertEqual(item["progress"], 0.5)
+            self.assertEqual(item["resumeEpisode"], {"season": 1, "number": 1})
 
     def test_network_resolution_does_not_hold_controls_or_open_stale_media(self):
         player = FakePlayer()

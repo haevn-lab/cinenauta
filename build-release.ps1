@@ -35,7 +35,7 @@ function Get-DistributionFile {
 $files = @(
     'LICENSE', 'README.md', 'README.en.md', 'SECURITY.md',
     'cinenauta.py', 'catalog_metadata.py', 'm3u.py', 'player.py', 'testar_xtream.py',
-    'tmdb_catalog.py', 'video_overlay.py', 'watch_history.py', 'xtream.py', 'xtream_profile.py',
+    'tmdb_catalog.py', 'video_overlay.py', 'watch_history.py', 'windows_update.py', 'xtream.py', 'xtream_profile.py',
     'interface/app.js', 'interface/index.html', 'interface/style.css', 'interface/video-overlay.js', 'interface/locales.js',
     'interface/cinenauta.ico', 'interface/cinenauta-mark.png', 'interface/home.jpg',
     'interface/tmdb-logo.png', 'interface/icons/LICENSE',

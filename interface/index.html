@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Cinenauta</title><link rel="stylesheet" href="style.css?v=56"><script defer src="video-overlay.js?v=18"></script><script defer src="locales.js?v=12"></script><script defer src="app.js?v=56"></script></head><body><section id="cinenauta-windows" aria-label="Cinenauta">
+<title>Cinenauta</title><link rel="stylesheet" href="style.css?v=61"><script defer src="video-overlay.js?v=18"></script><script defer src="locales.js?v=17"></script><script defer src="app.js?v=62"></script></head><body><section id="cinenauta-windows" aria-label="Cinenauta">
 <button type="button" class="skip-content primary" data-skip-content>Ir para o conteúdo</button>
 <header class="chrome">
   <button type="button" class="brand" data-page="Início" aria-label="Cinenauta, voltar ao início">
@@ -28,42 +28,36 @@
   </div>
   <header class="toolbar" hidden><h1 data-heading>Início</h1><label class="search"><i data-lucide="search" aria-hidden="true"></i><input type="search" aria-label="Buscar títulos" placeholder="Buscar títulos"></label></header>
   <div class="home-content" data-home>
-  <section class="home-shelf" data-continue-shelf aria-labelledby="cinenauta-continue-title" hidden>
-    <div class="home-shelf-heading"><h2 id="cinenauta-continue-title">Continuar assistindo</h2><button type="button" class="icon-button" data-more-home="resume" aria-label="Ver mais títulos em andamento" hidden><i data-lucide="chevron-right" aria-hidden="true"></i></button></div>
-    <div class="home-shelf-items"></div>
-  </section>
-  <div class="home-layout">
-  <section class="hero" aria-label="Destaque de filmes e séries" aria-roledescription="carrossel">
-    <div class="hero-stage">
-      <div class="hero-slide">
-        <div class="hero-backdrop" aria-hidden="true"></div>
-        <div class="home-poster" aria-hidden="true"></div>
-        <div class="hero-content">
-          <div class="hero-copy">
-            <div class="home-meta">Sua central de mídia</div>
-            <h2 id="cinenauta-hero-title">Carregando o Cinenauta…</h2>
-            <p data-highlight-meta hidden></p>
-            <p data-highlight-summary role="status">Preparando a interface.</p>
-            <button type="button" class="primary" data-feature disabled hidden>Conectar fonte</button>
-          </div>
-        </div>
+    <div class="home-feed">
+      <div class="home-empty" data-home-empty>
+        <h2 id="cinenauta-hero-title" role="status">Carregando o Cinenauta…</h2>
+        <p class="meta" data-highlight-summary>Preparando a interface.</p>
+        <button type="button" class="primary" data-feature disabled hidden>Conectar fonte</button>
       </div>
+      <div class="home-rows"></div>
     </div>
-    <div class="highlight-controls"><div class="highlight-dots" role="group" aria-label="Escolher destaque" hidden></div><button type="button" class="icon-button" data-pause-highlights aria-label="Pausar destaques" hidden><i data-lucide="pause" aria-hidden="true"></i></button></div>
-  </section>
-    <aside class="home-guide" aria-labelledby="cinenauta-home-guide">
-      <header class="home-guide-header">
-        <h2 id="cinenauta-home-guide">Agora na TV</h2>
-        <span class="guide-live" aria-hidden="true" hidden>AO VIVO</span>
-      </header>
-      <p class="meta" data-home-guide-note role="status">Conecte sua lista para ver a programação.</p>
-      <div class="home-guide-list"></div>
+    <aside id="home-panel" class="home-panel" aria-labelledby="home-panel-title" hidden>
+      <div class="home-panel-header">
+        <div class="home-panel-art" aria-hidden="true"></div>
+        <div>
+          <h2 id="home-panel-title"></h2>
+          <p class="meta" data-panel-meta></p>
+          <div data-panel-progress></div>
+        </div>
+        <button class="icon-button" type="button" data-panel-close aria-label="Fechar"><i data-lucide="close" aria-hidden="true"></i></button>
+      </div>
+      <div class="home-panel-actions">
+        <button class="primary" type="button" data-panel-play><i data-lucide="play" aria-hidden="true"></i><span></span></button>
+        <button class="icon-button" type="button" data-panel-save><i data-lucide="star" aria-hidden="true"></i></button>
+      </div>
+      <p data-panel-status role="status"></p>
+      <button type="button" data-panel-retry class="secondary" hidden>Tentar novamente</button>
+      <p data-panel-summary></p>
+      <details data-panel-episodes hidden>
+        <summary>Ver episódios</summary>
+        <div class="home-episode-list"></div>
+      </details>
     </aside>
-  <section class="home-shelf" data-recent-shelf aria-labelledby="cinenauta-recent-title" hidden>
-    <div class="home-shelf-heading"><h2 id="cinenauta-recent-title">Adicionados recentemente</h2><button type="button" class="icon-button" data-more-home="recent" aria-label="Ver mais adicionados recentemente" hidden><i data-lucide="chevron-right" aria-hidden="true"></i></button></div>
-    <div class="home-shelf-items"></div>
-  </section>
-  </div>
   </div>
   <section class="catalog-layout" aria-label="Catálogo de filmes e séries" hidden>
     <aside class="catalog-categories" id="catalog-categories" aria-labelledby="catalog-category-title">
@@ -311,9 +305,10 @@
         </section>
         <section data-settings-panel="home" hidden>
           <h3>Personalizar Início</h3><p class="settings-intro">Escolha as seções que aparecem na tela inicial.</p>
-          <label class="setting-row"><input type="checkbox" data-home-section="guide"> Agora na TV</label>
+          <label class="setting-row"><input type="checkbox" data-home-section="guide"> Favoritos</label>
           <label class="setting-row"><input type="checkbox" data-home-section="resume"> Continuar assistindo</label>
-          <label class="setting-row"><input type="checkbox" data-home-section="recent"> Adicionados recentemente</label>
+          <label class="setting-row"><input type="checkbox" data-home-section="saved"> Minha lista</label>
+          <label class="setting-row"><input type="checkbox" data-home-section="categories"> Categorias</label>
           <button type="button" class="secondary" data-reset-home>Restaurar seções padrão</button>
         </section>
         <section data-settings-panel="playback" hidden>
@@ -333,9 +328,8 @@
         <section data-settings-panel="performance" hidden>
           <h3>Desempenho</h3>
           <label class="setting-row"><input type="checkbox" data-light-mode aria-describedby="light-mode-description"> Modo leve</label>
-          <p class="meta" id="light-mode-description">Desativa as animações da interface e mantém o destaque fixo. Os avisos de carregamento continuam visíveis.</p>
+          <p class="meta" id="light-mode-description">Desativa as animações da interface. Os avisos de carregamento continuam visíveis.</p>
           <label class="setting-row"><input type="checkbox" data-motion-setting> Estrelas cadentes</label>
-          <label class="setting-row"><input type="checkbox" data-rotation-setting> Girar destaques automaticamente</label>
         </section>
         <section data-settings-panel="language" hidden>
           <h3>Idioma</h3><p class="settings-intro">Escolha separadamente o idioma da interface e das sinopses.</p>
@@ -353,8 +347,14 @@
         </section>
         <section data-settings-panel="about" hidden>
           <div class="settings-about-brand"><img src="cinenauta-mark.png" alt="" width="48" height="48"><div><h3>Sobre o Cinenauta</h3><small data-installed-version></small></div></div>
-          <div class="setting-row settings-about-row"><span>Atualizações</span><button type="button" class="settings-text-action" data-check-update>Verificar</button><button type="button" class="settings-text-action" data-view-update hidden>Abrir release</button></div>
+          <div class="setting-row settings-about-row settings-update-row">
+            <span id="update-label">Atualizações</span>
+            <button type="button" class="settings-text-action" data-check-update>Verificar</button>
+            <button type="button" class="settings-text-action" data-view-update hidden>Abrir release</button>
+            <button type="button" class="primary" data-install-update hidden>Instalar e reiniciar</button>
+          </div>
           <p class="meta settings-update-status" data-update-status role="status" hidden></p>
+          <progress data-update-progress max="100" aria-labelledby="update-label" hidden></progress>
           <div class="setting-row settings-about-row"><span>Primeiro acesso</span><button type="button" class="settings-text-action" data-replay-tour>Ver tour</button></div>
           <div class="setting-row settings-about-row"><span>Projeto e bibliotecas</span><button type="button" class="settings-text-action" data-credits>Créditos</button></div>
         </section>
@@ -401,6 +401,24 @@
       </div>
     </div>
     <span class="video-tooltip" data-video-tooltip data-video-controls data-overlay-panel aria-hidden="true" hidden><span data-overlay-text></span></span>
+  </div>
+</dialog>
+<dialog data-whats-new aria-labelledby="whats-new-title">
+  <div class="tour-layout">
+    <div class="tour-art" aria-hidden="true"><div class="tour-orbit"></div><img src="cinenauta-mark.png" alt="" width="184" height="184"><i data-lucide="sparkles"></i></div>
+    <div class="tour-copy">
+      <div class="tour-story">
+        <span data-release-version></span>
+        <h2 id="whats-new-title">O que há de novo</h2>
+        <p data-release-fallback hidden>O Cinenauta foi atualizado.</p>
+        <ul data-release-notes="0.3.6">
+          <li>Fixe suas categorias favoritas no topo do Início.</li>
+          <li>Melhoramos o carregamento de séries e a retomada de episódios após falhas de conexão.</li>
+          <li>O app baixa novas versões em segundo plano. Para concluir, escolha Instalar e reiniciar em Configurações → Sobre.</li>
+        </ul>
+      </div>
+      <form method="dialog"><button class="settings-text-action" type="button" data-release-link hidden>Ver novidades</button><button class="primary" type="submit" autofocus>Entendi</button></form>
+    </div>
   </div>
 </dialog>
 <dialog data-tour-dialog aria-labelledby="tour-title">
@@ -463,14 +481,6 @@
     <p data-rename-source-status role="status" hidden></p>
     <div class="source-form-actions"><button type="button" class="settings-text-action" data-cancel-source-edit>Cancelar</button><button type="submit" class="primary">Salvar</button></div>
   </form>
-</dialog>
-<dialog data-home-list-dialog aria-labelledby="home-list-title">
-  <div class="dialog-body">
-    <div class="source-dialog-heading"><h2 id="home-list-title"></h2><form method="dialog">
-      <button type="submit" class="icon-button" aria-label="Fechar"><i data-lucide="close" aria-hidden="true"></i></button>
-    </form></div>
-    <ul class="home-list-items" data-home-list-items></ul>
-  </div>
 </dialog>
 <dialog data-season-dialog aria-labelledby="season-dialog-title" aria-describedby="season-dialog-description">
   <form class="dialog-body">

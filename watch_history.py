@@ -349,6 +349,7 @@ class WatchSession:
     duration: int = 0
     saved_position: int = 0
     seek_sent_at: float = 0
+    resume_attempts: int = 0
 
     completed: bool = False
     credits_start: int = -1
@@ -377,10 +378,11 @@ class WatchSession:
             if self.credits_start < 0 and state == State.PLAYING:
                 self.credits_start = player.credits_start(duration)
         now = time.monotonic()
-        if self.resume and state == State.PLAYING and now - self.seek_sent_at >= 2:
+        if self.resume and state == State.PLAYING and self.resume_attempts < 2 and now - self.seek_sent_at >= 2:
             if player.media_player_is_seekable(handle):
                 player.media_player_set_time(handle, self.resume)
                 self.seek_sent_at = now
+                self.resume_attempts += 1
         position = player.media_player_get_time(handle)
         if self.resume:
             if position < self.resume - 1500:

@@ -18,7 +18,11 @@ Download **Windows-Setup.exe** from the [latest release](https://github.com/haev
 
 The first-run tour opens the source picker when it ends. Open **Settings → Sources** anytime to add Xtream Codes accounts or M3U files and URLs. Name, rename, and switch between saved sources. Windows DPAPI encrypts saved connections for the current Windows user. Watch history stays in a local database.
 
-**Settings → About** checks for stable updates on [GitHub Releases](https://github.com/haevn-lab/cinenauta/releases). Close the app and run the new installer to update. Saved data stays in your local Windows profile, including when you switch from the earlier ZIP distribution.
+Starting with v0.3.6, the installed Windows app checks for stable updates on startup and every 24 hours while open. It downloads and verifies the installer in the background. In **Settings → About**, select **Install and restart** when ready. Cinenauta saves your progress, closes and reopens after installation.
+
+To upgrade from v0.3.5 or earlier, close the app and run the new **Windows-Setup.exe** from [GitHub Releases](https://github.com/haevn-lab/cinenauta/releases/latest) once. Saved data stays in your local Windows profile.
+
+After an upgrade, **What’s new** appears once per version. To include a summary for a new release, add a list with the version number in the `data-release-notes` attribute in `interface/index.html` and translate the items in `interface/locales.js`.
 
 Movies and series adapt the number of covers per row to the window width. Search and sorting are above the grid, with categories on the left. Select a season to see its episode list. Episode stills and cast portraits appear when available. The app can load TMDB credits when a static catalog is available on GitHub Releases. **Settings → Metadata** shows whether a catalog is available.
 

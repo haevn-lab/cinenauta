@@ -49,11 +49,33 @@ Name: "{userprograms}\Cinenauta"; Filename: "{app}\Cinenauta.exe"; WorkingDir: "
 Name: "{userdesktop}\Cinenauta"; Filename: "{app}\Cinenauta.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
+; Index the installed VLC modules using their final paths and timestamps.
+Filename: "{app}\runtime\vlc\vlc-cache-gen.exe"; Parameters: """{app}\runtime\vlc\plugins"""; WorkingDir: "{app}\runtime\vlc"; Flags: runhidden waituntilterminated
 Filename: "{app}\Cinenauta.exe"; Description: "{cm:LaunchProgram,Cinenauta}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: files; Name: "{app}\updated-version.txt"
 
 [Code]
 const
   WebViewKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{401D963D-081C-41F0-AD95-4A395F86E74F}_is1';
+
+var
+  IsUpgrade: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Previous: String;
+  OldVersion, NewVersion: Int64;
+begin
+  if CurStep = ssInstall then
+    IsUpgrade := RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', Previous) and
+      StrToVersion(Previous, OldVersion) and StrToVersion('{#AppVersion}', NewVersion) and
+      (ComparePackedVersion(OldVersion, NewVersion) < 0);
+  if (CurStep = ssPostInstall) and IsUpgrade then
+    SaveStringToFile(ExpandConstant('{app}\updated-version.txt'), '{#AppVersion}', False);
+end;
 
 function HasRuntime(Root: Integer): Boolean;
 var

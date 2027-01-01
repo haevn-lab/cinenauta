@@ -40,9 +40,13 @@ O Cinenauta é distribuído sem canais, assinaturas ou credenciais. Use fontes e
 
 ## Atualizações
 
-O Cinenauta consulta o GitHub Releases em segundo plano e sinaliza novas versões estáveis no ícone de Configurações. Você também pode verificar em **Configurações → Sobre** e abrir a página da versão.
+O Cinenauta consulta o GitHub Releases ao iniciar e a cada 24 horas enquanto estiver aberto. A partir da v0.3.6, o aplicativo instalado no Windows baixa novas versões estáveis em segundo plano e verifica a integridade do instalador.
 
-Para atualizar, feche o app e execute o novo **Windows-Setup.exe**. O instalador atualiza os arquivos na mesma pasta. As fontes, o histórico e as preferências ficam no perfil do Windows, fora da pasta de instalação. Quem começou pelo ZIP também pode instalar e continuar usando os mesmos dados.
+Em **Configurações → Sobre**, acompanhe o download e escolha **Instalar e reiniciar** quando estiver pronto. O Cinenauta salva o progresso, fecha e reabre após a instalação. As fontes, o histórico e as preferências ficam no perfil do Windows.
+
+Para migrar da v0.3.5 ou anterior, feche o app e execute o novo **Windows-Setup.exe** uma vez. A instalação manual também está disponível pela [página de versões](https://github.com/haevn-lab/cinenauta/releases/latest).
+
+Após uma atualização, **O que há de novo** aparece uma vez por versão. Para incluir o resumo de uma nova versão, adicione uma lista com o atributo `data-release-notes` e o número da versão em `interface/index.html` e traduza os itens em `interface/locales.js`.
 
 ## Player e atalhos
 

@@ -2,7 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 from dataclasses import dataclass
+from http.client import IncompleteRead, RemoteDisconnected
 from math import isfinite
+from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
@@ -185,7 +187,12 @@ class Xtream:
         if section == "Filmes":
             data = self.request("get_vod_info", vod_id=title.stream_id)
             return (data.get("info") or {}, []) if isinstance(data, dict) else ({}, [])
-        data = self.request("get_series_info", series_id=title.stream_id)
+        try:
+            data = self.request("get_series_info", series_id=title.stream_id)
+        except (HTTPError, ConnectionResetError, RemoteDisconnected, IncompleteRead) as error:
+            if isinstance(error, HTTPError) and error.code not in (502, 503, 504):
+                raise
+            data = self.request("get_series_info", series_id=title.stream_id)
         info = data.get("info") or {} if isinstance(data, dict) else {}
         groups = data.get("episodes") if isinstance(data, dict) else None
         if isinstance(groups, dict):

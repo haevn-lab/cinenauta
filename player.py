@@ -77,6 +77,7 @@ class Player:
             "media_tracks_get": (c.c_uint, ptr, c.POINTER(media_tracks)),
             "media_tracks_release": (None, media_tracks, c.c_uint),
             "media_player_play": (integer, ptr),
+            "media_add_option": (None, ptr, string),
             "media_player_pause": (None, ptr),
             "media_player_set_pause": (None, ptr, integer),
             "media_player_stop": (None, ptr),
@@ -119,13 +120,16 @@ class Player:
         self.video_set_mouse_input(self.handle, 0)
         self.video_set_key_input(self.handle, 0)
 
-    def open(self, source, local=False):
+    def open(self, source, local=False, *, on_demand=False):
         create_media = self.media_new_path if local else self.media_new_location
         media = create_media(self.instance, source.encode("utf-8"))
         if not media:
             raise MediaOpenError("Não foi possível abrir a mídia.")
         self.media_player_stop(self.handle)
         try:
+            if on_demand and not local:
+                # Allow short interruptions in delivery without adding latency to live TV.
+                self.media_add_option(media, b":network-caching=5000")
             self.media_player_set_media(self.handle, media)
             if self.media_player_play(self.handle) == -1:
                 raise MediaOpenError("Não foi possível iniciar a reprodução.")
